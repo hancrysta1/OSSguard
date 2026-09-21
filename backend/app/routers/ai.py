@@ -33,24 +33,73 @@ class UpgradeRequest(BaseModel):
 
 
 def _get_analysis_data(github_url: str) -> dict:
-    """Helper to load cached analysis data."""
+    """Helper to load cached analysis data (GitHub: dashboard:{name}, PyPI/npm: store_task:{name}).
+    PyPI/npm 데이터는 risk_scorer가 기대하는 GitHub 구조로 정규화하여 반환한다."""
     repository_name = github_url.rstrip("/").split("/")[-1]
+    # GitHub 분석 결과 (이미 정규화된 구조)
     cached = redis_client.get(f"dashboard:{repository_name}")
-    if not cached:
-        raise HTTPException(status_code=404, detail="Analysis not found. Run /store_analysis first.")
-    return json.loads(cached)
+    if cached:
+        return json.loads(cached)
+    # PyPI/npm 분석 결과 → GitHub 구조로 정규화
+    cached = redis_client.get(f"store_task:{repository_name}")
+    if cached:
+        raw = json.loads(cached)
+        result = raw if "sbom" in raw else raw.get("result", {})
+        return _normalize_pypi_data(result, repository_name)
+    raise HTTPException(status_code=404, detail="Analysis not found. Run /store_analysis first.")
+
+
+def _normalize_pypi_data(data: dict, package_name: str) -> dict:
+    """PyPI/npm 분석 결과를 GitHub 분석 구조(risk_scorer 호환)로 변환."""
+    # 취약점 추출
+    all_vulns = []
+    for sca_result in data.get("sca", {}).get("Results", []):
+        for v in sca_result.get("Vulnerabilities", []):
+            all_vulns.append({
+                "cve_id": v.get("VulnerabilityID", "N/A"),
+                "package": v.get("PkgName", "N/A"),
+                "installed_version": v.get("InstalledVersion", "N/A"),
+                "fixed_version": v.get("FixedVersion", "N/A"),
+                "severity": v.get("Severity", "UNKNOWN"),
+                "description": v.get("Description", ""),
+            })
+
+    # severity 집계
+    severity_count = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0, "UNKNOWN": 0}
+    for v in all_vulns:
+        sev = v["severity"].upper()
+        if sev in severity_count:
+            severity_count[sev] += 1
+
+    return {
+        "repository": package_name,
+        "analysis_date": data.get("analysis_date", ""),
+        "security_overview": {
+            "total_vulnerabilities": len(all_vulns),
+            "severity_count": severity_count,
+            "missing_packages_count": 0,
+            "recommended_updates_count": 0,
+            "affected_packages_count": len({v["package"] for v in all_vulns}),
+        },
+        "vulnerabilities": all_vulns,
+        "top_vulnerabilities": sorted(
+            all_vulns,
+            key=lambda x: {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}.get(x["severity"], 0),
+            reverse=True,
+        )[:3],
+        "packages": data.get("sbom", {}).get("sbom_data", {}).get("packages", []),
+        "malicious_code_analysis": data.get("malicious_code", []),
+        "yara_analysis": [],
+        "typosquatting_analysis": data.get("typosquatting", []),
+        "dependency_confusion_analysis": data.get("dependency_confusion", []),
+    }
 
 
 @router.post("/summarize")
 async def ai_summarize(req: AiRequest):
     """Generate AI-powered security summary for a repository analysis."""
+    data = _get_analysis_data(req.github_url)
     repository_name = req.github_url.rstrip("/").split("/")[-1]
-    cached = redis_client.get(f"dashboard:{repository_name}")
-
-    if not cached:
-        raise HTTPException(status_code=404, detail="Analysis not found. Run /store_analysis first.")
-
-    data = json.loads(cached)
 
     from app.services.ai.summarizer import generate_security_summary
     summary = await generate_security_summary(data)
@@ -70,13 +119,8 @@ async def ai_summarize(req: AiRequest):
 @router.post("/prioritize")
 async def ai_prioritize(req: AiRequest):
     """AI-prioritize vulnerabilities by exploitability and impact."""
+    data = _get_analysis_data(req.github_url)
     repository_name = req.github_url.rstrip("/").split("/")[-1]
-    cached = redis_client.get(f"dashboard:{repository_name}")
-
-    if not cached:
-        raise HTTPException(status_code=404, detail="Analysis not found. Run /store_analysis first.")
-
-    data = json.loads(cached)
     vulnerabilities = data.get("vulnerabilities", data.get("top_vulnerabilities", []))
 
     from app.services.ai.vulnerability_prioritizer import prioritize_vulnerabilities
@@ -92,13 +136,8 @@ async def ai_prioritize(req: AiRequest):
 @router.post("/risk-score")
 async def ai_risk_score(req: AiRequest):
     """Get comprehensive risk score with breakdown."""
+    data = _get_analysis_data(req.github_url)
     repository_name = req.github_url.rstrip("/").split("/")[-1]
-    cached = redis_client.get(f"dashboard:{repository_name}")
-
-    if not cached:
-        raise HTTPException(status_code=404, detail="Analysis not found. Run /store_analysis first.")
-
-    data = json.loads(cached)
 
     from app.services.ai.risk_scorer import calculate_risk_score
     risk = calculate_risk_score(data)
@@ -112,13 +151,8 @@ async def ai_risk_score(req: AiRequest):
 @router.post("/code-review")
 async def ai_code_review(req: AiCodeReviewRequest):
     """AI-powered code review for security issues."""
+    data = _get_analysis_data(req.github_url)
     repository_name = req.github_url.rstrip("/").split("/")[-1]
-    cached = redis_client.get(f"dashboard:{repository_name}")
-
-    if not cached:
-        raise HTTPException(status_code=404, detail="Analysis not found. Run /store_analysis first.")
-
-    data = json.loads(cached)
     malware_results = data.get("malicious_code_analysis", [])
 
     from app.services.ai.code_analyzer import analyze_code_security
@@ -133,13 +167,8 @@ async def ai_code_review(req: AiCodeReviewRequest):
 @router.post("/full-report")
 async def ai_full_report(req: AiRequest):
     """Generate a comprehensive AI security report combining all analyses."""
+    data = _get_analysis_data(req.github_url)
     repository_name = req.github_url.rstrip("/").split("/")[-1]
-    cached = redis_client.get(f"dashboard:{repository_name}")
-
-    if not cached:
-        raise HTTPException(status_code=404, detail="Analysis not found. Run /store_analysis first.")
-
-    data = json.loads(cached)
 
     from app.services.ai.summarizer import generate_security_summary
     from app.services.ai.vulnerability_prioritizer import prioritize_vulnerabilities
