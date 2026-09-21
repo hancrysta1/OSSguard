@@ -42,6 +42,7 @@ backend/django-*/
 backend/requests-*/
 backend/browser-cookies-*/
 backend/lodash-*/
+backend/axios-*/
 
 # Proto generated
 protos/*_pb2.py
