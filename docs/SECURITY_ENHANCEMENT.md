@@ -580,6 +580,119 @@ curl -s http://localhost:8000/pypi-npm/pre-check \
 
 ---
 
+## 7. PyPI/npm 분석 결과의 AI 기능 미지원 해결
+
+### 7-1. 문제 발견
+
+GitHub 저장소를 분석하면 AI 인사이트 탭(위험도 점수·보안 요약·취약점 우선순위)이 채워지는데, **같은 화면을 PyPI/npm 패키지로 열면 AI 항목만 전부 비어 있었다.**
+
+SBOM·취약점·타이포스쿼팅 탭은 정상적으로 결과가 나오는 상태였다. 즉 분석 자체는 성공했는데 AI 기능만 "분석 결과가 없다"고 답하는 상황이었다.
+
+```
+POST /ai/risk-score  →  404  {"detail": "Analysis not found. Run /store_analysis first."}
+POST /ai/summarize   →  404
+POST /ai/prioritize  →  404
+```
+
+### 7-2. 원인 파악
+
+원인은 백엔드와 프론트엔드 양쪽에 하나씩 있었다.
+
+**(1) 백엔드 — AI 라우터가 GitHub 캐시만 조회**
+
+분석 결과는 경로에 따라 Redis 키와 저장 구조가 다르다.
+
+| 분석 대상 | Redis 키 | 저장 구조 |
+|----------|---------|----------|
+| GitHub 저장소 | `dashboard:{name}` | 프론트·AI가 바로 쓰는 평탄화 구조 |
+| PyPI/npm 패키지 | `store_task:{name}` | Syft/Trivy 원본에 가까운 중첩 구조 |
+
+그런데 `ai.py`의 엔드포인트 5개(`/summarize`, `/prioritize`, `/risk-score`, `/code-review`, `/full-report`)는 모두 `dashboard:` 키만 읽고, 없으면 404를 던지고 있었다. PyPI/npm 으로 분석한 패키지는 이 키가 애초에 만들어지지 않으므로 항상 404였다.
+
+게다가 이 조회·404 처리 블록이 엔드포인트마다 그대로 복사돼 있어, 한 군데만 고쳐서는 해결되지 않는 구조였다.
+
+```python
+# 기존 — 아래 5줄이 엔드포인트 5개에 동일하게 반복되어 있었다
+repository_name = req.github_url.rstrip("/").split("/")[-1]
+cached = redis_client.get(f"dashboard:{repository_name}")
+if not cached:
+    raise HTTPException(status_code=404, detail="Analysis not found. Run /store_analysis first.")
+data = json.loads(cached)
+```
+
+**(2) 프론트엔드 — 분석 페이지가 `package` 파라미터를 읽지 않음**
+
+홈 화면은 패키지를 검색하면 `/analysis?package=axios&manager=npm` 으로 이동시키는데, `AnalysisPage` 는 `url` 파라미터만 읽고 있었다.
+
+```tsx
+// 기존 — package= 로 들어오면 분석 대상이 항상 빈 문자열
+const repoUrl = params.get("url") || "";
+```
+
+그 결과 AI 탭은 대상 없이 API를 호출했고, 재분석 버튼도 `if (!repoUrl) return;` 에 걸려 동작하지 않았다.
+
+### 7-3. 해결
+
+**(1) 캐시 조회를 한 곳으로 모으고 PyPI/npm 키를 함께 조회**
+
+엔드포인트마다 복사돼 있던 블록을 `_get_analysis_data()` 한 곳으로 모으고, GitHub 키에서 못 찾으면 PyPI/npm 키를 이어서 조회하도록 하였다.
+
+```python
+def _get_analysis_data(github_url: str) -> dict:
+    repository_name = github_url.rstrip("/").split("/")[-1]
+
+    # GitHub 분석 결과 (이미 정규화된 구조)
+    cached = redis_client.get(f"dashboard:{repository_name}")
+    if cached:
+        return json.loads(cached)
+
+    # PyPI/npm 분석 결과 → GitHub 구조로 정규화
+    cached = redis_client.get(f"store_task:{repository_name}")
+    if cached:
+        raw = json.loads(cached)
+        result = raw if "sbom" in raw else raw.get("result", {})
+        return _normalize_pypi_data(result, repository_name)
+
+    raise HTTPException(status_code=404, detail="Analysis not found. Run /store_analysis first.")
+```
+
+**(2) PyPI/npm 원본 구조를 GitHub 구조로 정규화**
+
+`risk_scorer`·`summarizer`·`vulnerability_prioritizer` 는 모두 GitHub 분석 구조를 전제로 작성되어 있다. 소비자 3개에 각각 입력 분기를 넣는 대신, **경계에서 한 번 변환**하는 `_normalize_pypi_data()` 를 두었다.
+
+| 필드 | 변환 내용 |
+|------|----------|
+| `vulnerabilities` | Trivy `Results[].Vulnerabilities[]` 를 평탄화하고 키 이름 변환 (`VulnerabilityID` → `cve_id`, `PkgName` → `package`, `InstalledVersion` → `installed_version` 등) |
+| `security_overview.severity_count` | CRITICAL/HIGH/MEDIUM/LOW/UNKNOWN 5단계로 재집계 |
+| `security_overview.affected_packages_count` | 취약점이 걸린 패키지를 중복 제거하여 계산 |
+| `top_vulnerabilities` | severity 가중치(CRITICAL 4 → LOW 1) 내림차순 상위 3건 |
+| `packages` | `sbom.sbom_data.packages` 에서 추출 |
+| `malicious_code_analysis` / `typosquatting_analysis` / `dependency_confusion_analysis` | 원본 결과를 GitHub 분석과 같은 키 이름으로 매핑 |
+
+GitHub 경로에만 있는 `yara_analysis` 는 빈 배열로, PyPI/npm 경로에서 산출되지 않는 `missing_packages_count`·`recommended_updates_count` 는 0으로 채워 소비자 쪽 `KeyError` 를 막았다.
+
+**(3) 프론트엔드 — `url` 이 없으면 `package` 사용**
+
+```tsx
+const repoUrl = params.get("url") || params.get("package") || "";
+```
+
+`_get_analysis_data()` 가 대상 문자열의 마지막 경로 조각만 떼어내므로(`.../pallets/flask` → `flask`), 패키지명이 그대로 들어와도 같은 코드로 처리된다.
+
+### 7-4. 남은 한계
+
+홈 화면을 거치지 않고 `/analysis?package=axios` 를 **새 탭에서 직접 열면** 아직 정상 동작하지 않는다. 이 경우 분석 상태가 비어 있어 `fetchResults()` 가 GitHub 대시보드 API를 호출하고, 실패하면 `startGithubAnalysis()` 로 재시도하기 때문이다.
+
+대상이 패키지인지 저장소인지는 URL의 `manager` 쿼리 파라미터로 이미 구분할 수 있으므로, `useAnalysis` 에서 이 분기를 태우는 것이 남은 작업이다.
+
+### 7-5. 교훈
+
+같은 데이터를 읽는 소비자가 여럿일 때는, 소비자마다 입력 분기를 넣는 것보다 **경계에서 한 번 정규화**하는 편이 변경 지점을 줄인다. 이번에는 AI 서비스 3개를 건드리지 않고 라우터의 변환 함수 하나로 끝났다.
+
+또한 **같은 화면을 두 경로(저장소·패키지)로 재사용할 때는 두 경로를 모두 눌러봐야 한다.** GitHub 경로만 확인했기 때문에, 대시보드 탭은 멀쩡한데 AI 탭만 비어 있는 상태를 한동안 발견하지 못했다.
+
+---
+
 ## 벤치마크 실행 방법
 
 ```bash

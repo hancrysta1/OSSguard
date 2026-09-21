@@ -210,6 +210,14 @@ csv, json 파일로 내려받기도 가능하다.
 - LLM 판단을 API 응답 시점에서 호출하면 대시보드 로딩에 5분 이상 소요되고, 매번 결과가 달라지는 문제가 있었다.
 - LLM 호출을 Celery 백그라운드 파이프라인으로 이동하여 분석 시 한 번만 실행하고 Redis에 캐시하도록 전환하였다.
 
+### PyPI/npm 분석 결과의 AI 기능 연동
+> [SECURITY_ENHANCEMENT.md](docs/SECURITY_ENHANCEMENT.md)
+
+- AI 엔드포인트 5개가 GitHub 분석 캐시(`dashboard:{name}`)만 조회하여, PyPI/npm으로 분석한 패키지는 AI 인사이트 탭이 전부 404로 비어 있었다.
+- 캐시 조회를 `_get_analysis_data()` 한 곳으로 모으고, PyPI/npm 캐시(`store_task:{name}`)를 함께 조회하도록 확장하였다.
+- AI 서비스 3개(`risk_scorer`·`summarizer`·`vulnerability_prioritizer`)를 수정하는 대신, 경계에서 한 번 변환하는 `_normalize_pypi_data()`로 Trivy·SBOM 원본을 GitHub 분석 구조에 맞추었다.
+- 프론트엔드는 `/analysis?package=` 로 들어온 대상을 읽지 못하고 있어, `url`이 없으면 `package` 파라미터를 사용하도록 수정하였다.
+
 <br>
 
 ## 실행 방법
@@ -264,7 +272,7 @@ ossguard/
 │   │   ├── routers/
 │   │   │   ├── github.py              # GitHub 저장소 분석 API
 │   │   │   ├── pypi_npm.py            # PyPI/npm 패키지 분석 + 사전검사
-│   │   │   ├── ai.py                  # AI 보안 분석 (요약, 수정 제안, 챗봇)
+│   │   │   ├── ai.py                  # AI 보안 분석 (요약, 수정 제안, 챗봇) — GitHub·PyPI/npm 공통
 │   │   │   └── ws.py                  # WebSocket 실시간 진행률
 │   │   ├── services/
 │   │   │   ├── sbom.py                # SBOM 생성 (Syft)
@@ -286,6 +294,7 @@ ossguard/
 │       ├── services/                  # API 클라이언트
 │       ├── contexts/                  # Analysis, Theme, WebSocket
 │       └── hooks/                     # useAnalysis, useWebSocket 등
+├── before/                            # 통합 이전 프로토타입 3종 (비교·회고용)
 ├── docs/                              # 기술 문서
 ├── docker-compose.yml                 # 5개 서비스 오케스트레이션
 └── README.md
