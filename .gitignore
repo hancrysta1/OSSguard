@@ -43,6 +43,7 @@ backend/requests-*/
 backend/browser-cookies-*/
 backend/lodash-*/
 backend/axios-*/
+before/OSSGuard_BACK-main/secrets/pypi_npm/
 
 # Proto generated
 protos/*_pb2.py

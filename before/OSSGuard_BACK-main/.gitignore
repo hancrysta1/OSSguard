@@ -1,0 +1,17 @@
+# 실행 파일 무시
+*.exe
+
+.env
+
+# 가상 환경 폴더 무시
+myenv/
+
+# output 관련 폴더 무시
+output*/
+
+# 특정 민감한 폴더 무시
+exploitable-repo/
+
+#실행파일
+syft
+trivy
