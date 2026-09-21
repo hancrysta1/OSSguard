@@ -277,7 +277,7 @@ ossguard/
 │   │   └── workers/
 │   │       ├── tasks.py               # Celery 분석 파이프라인
 │   │       └── celery_app.py          # Celery 설정
-│   ├── yara_rules/                    # YARA 룰 13개
+│   ├── yara_rules/                    # YARA 룰 파일 12개
 │   └── tests/benchmark/              # 벤치마크 스크립트
 ├── frontend/
 │   └── src/
