@@ -131,7 +131,7 @@ export default function AnalysisPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const params = new URLSearchParams(location.search);
-  const repoUrl = params.get("url") || "";
+  const repoUrl = params.get("url") || params.get("package") || "";
   const activeTab = params.get("tab") || "overview";
   const { state, startGithubAnalysis, fetchResults } = useAnalysis();
 
