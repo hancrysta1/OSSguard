@@ -48,3 +48,7 @@ before/OSSGuard_BACK-main/secrets/pypi_npm/
 # Proto generated
 protos/*_pb2.py
 protos/*_pb2_grpc.py
+
+# 포폴·개인 문서 (저장소에 올리지 않음)
+*portfolio*
+*포폴*
