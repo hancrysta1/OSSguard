@@ -1,4 +1,4 @@
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import { useAuth } from "../context/AuthContext";
 import ConnectedRepos from "./mypage-tabs/ConnectedRepos";
@@ -75,8 +75,11 @@ export default function MyPage() {
       <Container>
         <LoginNotice>
           <p style={{ fontSize: "1.05rem", marginBottom: "0.5rem" }}>로그인이 필요합니다</p>
+          <Link to="/login" style={{ display: "inline-block", marginBottom: "1rem" }}>
+            GitHub로 로그인하기 →
+          </Link>
           <p style={{ fontSize: "0.9rem", color: "#718096" }}>
-            GitHub 로그인은 아직 준비 중입니다. 지금은 데모 데이터로 화면을 확인할 수 있습니다:
+            GitHub OAuth App이 아직 설정되지 않았다면, 데모 데이터로 화면을 확인할 수 있습니다:
           </p>
           <Code>
             {"docker compose exec backend python tools/seed_demo_data.py"}

@@ -128,9 +128,13 @@ export default function Sidebar() {
       <Spacer />
 
       <ThemeToggle>
-        {isAuthenticated && (
+        {isAuthenticated ? (
           <ToggleBtn onClick={() => { logout(); navTo("/"); }} style={{ marginBottom: "0.5rem" }}>
             로그아웃
+          </ToggleBtn>
+        ) : (
+          <ToggleBtn onClick={() => navTo("/login")} style={{ marginBottom: "0.5rem" }}>
+            GitHub로 로그인
           </ToggleBtn>
         )}
         <ToggleBtn onClick={toggleTheme}>
