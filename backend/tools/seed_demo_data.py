@@ -72,6 +72,7 @@ def main() -> int:
                     "review_required": [{"license": "GPL-3.0-only", "packages": ["another-pkg"]}] if verdict == "REVIEW" else [],
                     "unassessed_license_packages": [],
                 }
+                fake_sha = "".join(random.choices("0123456789abcdef", k=40))
                 db.add(
                     ScanSnapshot(
                         repo_id=repo.id,
@@ -82,6 +83,10 @@ def main() -> int:
                         banned_count=len(fake_result["banned"]),
                         review_count=len(fake_result["review_required"]),
                         raw_result=json.dumps(fake_result, ensure_ascii=False),
+                        commit_sha=fake_sha,
+                        branch="main",
+                        ci_run_url=f"https://github.com/{repo.full_name}/actions/runs/{1000000 + days_ago}",
+                        tool_version="0.1.0",
                     )
                 )
             db.commit()

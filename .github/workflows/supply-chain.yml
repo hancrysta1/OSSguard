@@ -77,13 +77,10 @@ jobs:
         working-directory: backend
         run: uv sync --no-dev
 
-      - name: Syft 설치
-        run: curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
-
-      - name: SBOM 생성
-        working-directory: backend
-        run: syft dir:.venv -o spdx-json > ../sbom.json
-
-      - name: 라이선스 반입 정책 검사
-        working-directory: backend
-        run: uv run python tools/check_license_policy.py ../sbom.json
+      # 이 레포에서 떼어낸 독립 모듈(license-gate/, action.yml)을 그대로 가져다 쓴다 —
+      # 외부 레포가 `uses: hancrysta1/OSSguard@main`으로 쓰는 것과 동일한 경로다.
+      - name: 라이선스 반입 정책 게이트
+        uses: ./
+        with:
+          target: backend/.venv
+          policy-file: backend/license_policy.yaml

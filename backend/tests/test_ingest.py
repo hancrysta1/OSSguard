@@ -74,6 +74,33 @@ def test_ingest_snapshot_with_valid_token(client):
     db.close()
 
 
+def test_ingest_snapshot_stores_ci_tracking_metadata(client):
+    resp = client.post(
+        "/ingest/snapshot",
+        headers={"Authorization": f"Bearer {client.ci_token}"},
+        json={
+            "verdict": "PASS",
+            "result": {},
+            "commit_sha": "abc123",
+            "branch": "feature/x",
+            "ci_run_url": "https://github.com/demo/repo/actions/runs/1",
+            "tool_version": "0.1.0",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+
+    db = client.test_session_factory()
+    from app.db.models import ScanSnapshot
+
+    snap = db.query(ScanSnapshot).filter_by(id=body["id"]).one()
+    assert snap.commit_sha == "abc123"
+    assert snap.branch == "feature/x"
+    assert snap.ci_run_url == "https://github.com/demo/repo/actions/runs/1"
+    assert snap.tool_version == "0.1.0"
+    db.close()
+
+
 def test_ingest_snapshot_rejects_invalid_token(client):
     resp = client.post(
         "/ingest/snapshot",

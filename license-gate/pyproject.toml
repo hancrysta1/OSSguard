@@ -1,0 +1,23 @@
+[project]
+name = "ossguard-license-gate"
+version = "0.1.0"
+description = "SBOM 라이선스를 반입 정책과 대조해 CI 머지를 게이트하는 독립 실행형 도구 (OSSGuard 종속 없음)"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "pyyaml>=6.0.0",
+    "httpx>=0.28.0",
+]
+
+[project.scripts]
+ossguard-license-gate = "ossguard_license_gate.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

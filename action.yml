@@ -1,0 +1,55 @@
+name: "OSSGuard License Gate"
+description: "SBOM 라이선스를 반입 정책과 대조해 금지 라이선스가 있으면 CI를 실패시킨다 (ossguard-license-gate 기반, OSSGuard 비종속)"
+author: "hancrysta1"
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  target:
+    description: "SBOM을 생성할 경로 (보통 체크아웃된 레포 루트)"
+    required: false
+    default: "."
+  policy-file:
+    description: "커스텀 정책 YAML 파일 경로 (생략 시 내장 기본 정책 사용)"
+    required: false
+    default: ""
+  report-url:
+    description: "OSSGuard 마이페이지 ingest 엔드포인트 URL (선택 — 생략하면 리포팅 안 함)"
+    required: false
+    default: ""
+  report-token:
+    description: "OSSGuard에서 발급받은 레포별 CI 토큰 (선택). 반드시 secrets로 전달할 것"
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Syft 설치
+      shell: bash
+      run: curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
+
+    - name: ossguard-license-gate 설치
+      shell: bash
+      run: pip install "${{ github.action_path }}/license-gate"
+
+    - name: SBOM 생성
+      shell: bash
+      run: syft dir:"${{ inputs.target }}" -o spdx-json > "${{ runner.temp }}/ossguard-sbom.json"
+
+    - name: 라이선스 반입 정책 검사
+      shell: bash
+      env:
+        OSSGUARD_REPORT_URL: ${{ inputs.report-url }}
+        OSSGUARD_REPORT_TOKEN: ${{ inputs.report-token }}
+      run: |
+        if [ -n "${{ inputs.policy-file }}" ]; then
+          ossguard-license-gate "${{ runner.temp }}/ossguard-sbom.json" --policy "${{ inputs.policy-file }}"
+        else
+          ossguard-license-gate "${{ runner.temp }}/ossguard-sbom.json"
+        fi

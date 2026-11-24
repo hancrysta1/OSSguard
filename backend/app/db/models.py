@@ -47,6 +47,12 @@ class ScanSnapshot(Base):
     banned_count = Column(Integer, default=0)
     review_count = Column(Integer, default=0)
     raw_result = Column(Text, nullable=False)
+    # CI 실행 추적 정보 (독립 모듈이 GitHub Actions 환경변수에서 자동으로 채워 보고한다).
+    # CI가 아니거나 옛날 리포팅이면 전부 비어있을 수 있어 nullable.
+    commit_sha = Column(String, nullable=True)
+    branch = Column(String, nullable=True)
+    ci_run_url = Column(String, nullable=True)
+    tool_version = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     repo = relationship("ConnectedRepo", back_populates="snapshots")

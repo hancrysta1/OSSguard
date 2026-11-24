@@ -1,0 +1,73 @@
+# ossguard-license-gate
+
+SBOM(Syft SPDX-JSON)의 패키지 라이선스를 반입 정책과 대조해서 **금지 라이선스가 있으면 CI 머지를 차단**하는 독립 실행형 도구입니다. [OSSGuard](https://github.com/hancrysta1/OSSguard) 프로젝트에서 쓰던 로직을 떼어낸 것으로, OSSGuard 자체나 Python 백엔드 어디에도 종속되지 않습니다 — Syft로 SBOM만 뽑을 수 있으면 어떤 언어/프레임워크 프로젝트에서도 쓸 수 있습니다.
+
+## 설치
+
+이 저장소를 직접 pip로 설치할 수 있습니다 (PyPI 배포 전에도 바로 사용 가능):
+
+```bash
+pip install "git+https://github.com/hancrysta1/OSSguard.git#subdirectory=license-gate"
+```
+
+## 사용법
+
+```bash
+# 1. SBOM 생성 (프로젝트 루트에서)
+syft dir:. -o spdx-json > sbom.json
+
+# 2. 정책 대조
+ossguard-license-gate sbom.json
+
+# 커스텀 정책 파일을 쓰려면
+ossguard-license-gate sbom.json --policy my-policy.yaml
+```
+
+정책 파일이 없으면 내장 기본 정책(AGPL/SSPL 금지, GPL/LGPL/MPL 계열 검토)을 쓰며, 다음과 같은 형식입니다:
+
+```yaml
+banned:
+  - AGPL-3.0-only
+  - SSPL-1.0
+review_required:
+  - GPL-3.0-only
+  - LGPL-2.1-only
+```
+
+종료 코드: `0` = 통과(PASS/REVIEW), `1` = 반입 금지 라이선스 발견(머지 차단), `2` = 입력 오류.
+
+## GitHub Actions에서 쓰기
+
+레포 루트에 다음 워크플로우만 추가하면 됩니다. Python 패키징을 전혀 몰라도 됩니다:
+
+```yaml
+jobs:
+  license-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hancrysta1/OSSguard@main
+        with:
+          target: "."  # SBOM을 생성할 경로
+```
+
+## OSSGuard 마이페이지로 결과 보고 (선택)
+
+OSSGuard 계정에 레포를 연결하고 발급받은 토큰이 있다면, 환경변수만 넣어주면 스캔 결과가
+마이페이지 히스토리에 쌓입니다. (CLI 플래그가 아니라 환경변수로만 받는 이유: 토큰이 `ps`나
+워크플로우 로그에 노출되지 않도록 하기 위함입니다.)
+
+```bash
+export OSSGUARD_REPORT_URL="https://<your-ossguard-host>/ingest/snapshot"
+export OSSGUARD_REPORT_TOKEN="ossg_..."  # OSSGuard 마이페이지에서 레포 연결 시 발급
+ossguard-license-gate sbom.json
+```
+
+GitHub Actions 환경이면 커밋 SHA·브랜치·실행 링크가 자동으로 함께 보고됩니다. 리포팅이
+실패해도 머지 차단 여부(종료 코드)에는 영향을 주지 않습니다 — 리포팅은 부가 기능입니다.
+
+## OSSGuard와의 관계
+
+이 도구는 OSSGuard 백엔드의 `/ai/license-check` 기능과 같은 판정 로직을 쓰지만, 독립적으로
+배포·설치되도록 분리했습니다. 즉 OSSGuard를 쓰지 않는 다른 프로젝트도 이 도구만 가져다 CI
+게이트로 쓸 수 있고, OSSGuard 마이페이지로 결과를 보고하는 건 완전히 선택 사항입니다.

@@ -13,6 +13,10 @@ class SnapshotSummaryOut(BaseModel):
     check_name: str
     banned_count: int
     review_count: int
+    commit_sha: str | None = None
+    branch: str | None = None
+    ci_run_url: str | None = None
+    tool_version: str | None = None
 
 
 class SnapshotDetailOut(SnapshotSummaryOut):

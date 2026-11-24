@@ -18,6 +18,24 @@ def _owned_repo_ids(user: User, db: Session) -> list[int]:
     return [r.id for r in db.query(ConnectedRepo.id).filter(ConnectedRepo.user_id == user.id)]
 
 
+def _summary_fields(snap: ScanSnapshot, full_name: str) -> dict:
+    return {
+        "id": snap.id,
+        "repo_id": snap.repo_id,
+        "repo_full_name": full_name,
+        "ran_at": snap.ran_at,
+        "scan_date": snap.scan_date,
+        "verdict": snap.verdict,
+        "check_name": snap.check_name,
+        "banned_count": snap.banned_count,
+        "review_count": snap.review_count,
+        "commit_sha": snap.commit_sha,
+        "branch": snap.branch,
+        "ci_run_url": snap.ci_run_url,
+        "tool_version": snap.tool_version,
+    }
+
+
 @router.get("/snapshots", response_model=list[SnapshotSummaryOut])
 async def list_snapshots(
     start: date = Query(...),
@@ -40,20 +58,7 @@ async def list_snapshots(
         .all()
     )
 
-    return [
-        SnapshotSummaryOut(
-            id=snap.id,
-            repo_id=snap.repo_id,
-            repo_full_name=full_name,
-            ran_at=snap.ran_at,
-            scan_date=snap.scan_date,
-            verdict=snap.verdict,
-            check_name=snap.check_name,
-            banned_count=snap.banned_count,
-            review_count=snap.review_count,
-        )
-        for snap, full_name in rows
-    ]
+    return [SnapshotSummaryOut(**_summary_fields(snap, full_name)) for snap, full_name in rows]
 
 
 @router.get("/snapshots/{snapshot_id}", response_model=SnapshotDetailOut)
@@ -72,18 +77,7 @@ async def get_snapshot_detail(
         raise HTTPException(status_code=404, detail="스냅샷을 찾을 수 없습니다")
 
     snap, full_name = row
-    return SnapshotDetailOut(
-        id=snap.id,
-        repo_id=snap.repo_id,
-        repo_full_name=full_name,
-        ran_at=snap.ran_at,
-        scan_date=snap.scan_date,
-        verdict=snap.verdict,
-        check_name=snap.check_name,
-        banned_count=snap.banned_count,
-        review_count=snap.review_count,
-        raw_result=json.loads(snap.raw_result),
-    )
+    return SnapshotDetailOut(**_summary_fields(snap, full_name), raw_result=json.loads(snap.raw_result))
 
 
 @router.get("/calendar", response_model=dict[str, CalendarDayOut])

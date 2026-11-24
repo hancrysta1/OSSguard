@@ -32,6 +32,10 @@ async def ingest_snapshot(
         banned_count=len(body.result.get("banned", [])),
         review_count=len(body.result.get("review_required", [])),
         raw_result=json.dumps(body.result, ensure_ascii=False),
+        commit_sha=body.commit_sha,
+        branch=body.branch,
+        ci_run_url=body.ci_run_url,
+        tool_version=body.tool_version,
     )
     db.add(snapshot)
     db.commit()

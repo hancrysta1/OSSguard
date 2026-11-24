@@ -1,0 +1,11 @@
+# 루트 컨텍스트로 빌드하게 되는 경우를 대비한 안전장치.
+# backend/.dockerignore, frontend/.dockerignore는 각자 컨텍스트(./backend, ./frontend)에만 적용되고
+# temp_docs/는 레포 루트에 있어 지금 구조에서는 어차피 포함될 수 없지만, 나중에 빌드 컨텍스트가
+# 바뀌어도 개인/스크래치 문서(temp_docs/)가 절대 이미지에 들어가지 않도록 명시한다.
+# docs/ 는 제외하지 않는다 — 공개 기술 문서라 배포에 포함돼도 된다.
+temp_docs/
+
+.git/
+node_modules/
+__pycache__/
+.venv/

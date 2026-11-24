@@ -22,7 +22,7 @@ services:
       OSSGUARD_OLLAMA_HOST: http://ollama:11434
       OSSGUARD_OLLAMA_MODEL: llama3.2:1b
       OSSGUARD_DATABASE_PATH: /app/data/ossguard.db
-      OSSGUARD_JWT_SECRET: ${OSSGUARD_JWT_SECRET:?JWT_SECRET을 .env에 설정하세요 (예: openssl rand -hex 32)}
+      OSSGUARD_JWT_SECRET: "${OSSGUARD_JWT_SECRET:?JWT_SECRET을 .env에 설정하세요 (openssl rand -hex 32 로 생성)}"
       OSSGUARD_GITHUB_CLIENT_ID: ${OSSGUARD_GITHUB_CLIENT_ID:-}
       OSSGUARD_GITHUB_CLIENT_SECRET: ${OSSGUARD_GITHUB_CLIENT_SECRET:-}
       OSSGUARD_GITHUB_REDIRECT_URI: ${OSSGUARD_GITHUB_REDIRECT_URI:-http://localhost:8000/auth/github/callback}
