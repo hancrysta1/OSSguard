@@ -1,4 +1,5 @@
 import styled from "styled-components";
+import NotificationBell from "./NotificationBell";
 
 const HeaderBar = styled.header`
   height: 56px;
@@ -37,6 +38,7 @@ export default function Header({ onToggleSidebar }: Props) {
     <HeaderBar>
       <MenuButton onClick={onToggleSidebar}>&#9776;</MenuButton>
       <Title>OSSGuard - 오픈소스 공급망 보안 플랫폼</Title>
+      <NotificationBell />
     </HeaderBar>
   );
 }
