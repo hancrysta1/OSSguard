@@ -142,11 +142,11 @@ def analyze_license_compatibility(analysis_data: dict) -> dict:
     else:
         status = "compatible"
 
-    # Build recommendations
-    recommendations = _build_recommendations(license_map, unknown_licenses, conflicts, categories_found)
-
-    # 오픈소스 반입 정책(allow/review/block) 판정
+    # 오픈소스 반입 정책(allow/review/block) 판정 — BLOCK 전용 권고를 만들려면 recommendations보다 먼저 필요
     policy_verdict = apply_license_policy(license_map, unknown_licenses)
+
+    # Build recommendations
+    recommendations = _build_recommendations(license_map, unknown_licenses, conflicts, categories_found, policy_verdict)
 
     return {
         "status": status,
@@ -258,9 +258,19 @@ def _detect_conflicts(license_map: dict) -> list[dict]:
     return conflicts
 
 
-def _build_recommendations(license_map, unknown_licenses, conflicts, categories):
+def _build_recommendations(license_map, unknown_licenses, conflicts, categories, policy_verdict=None):
     """Generate actionable recommendations."""
     recs = []
+
+    if policy_verdict and policy_verdict["banned"]:
+        banned_desc = "; ".join(
+            f"{entry['license']}({', '.join(entry['packages'])})" for entry in policy_verdict["banned"]
+        )
+        recs.append(
+            f"반입 금지 라이선스가 있어 머지가 차단됩니다: {banned_desc}. "
+            "해당 패키지를 제거하거나 다른 라이선스의 대체 패키지로 교체하세요. "
+            "정말 필요한 경우라면 license_policy.yaml 정책을 재검토하고 그 근거를 PR 설명에 남기세요."
+        )
 
     if conflicts:
         recs.append("라이선스 충돌이 발견되었습니다. 법무팀 검토가 필요합니다.")
