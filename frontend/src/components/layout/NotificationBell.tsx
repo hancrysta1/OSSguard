@@ -11,10 +11,27 @@ import { useAnalysisContext } from "../../context/AnalysisContext";
 // 먼저 조회하고 없으면 새로 분석을 시작하는데(hooks/useAnalysis.ts), 존재하지 않는 레포를
 // 가리키면 클릭할 때마다 git clone을 새로 시도하다 실패한다. pallets/flask는 이번 세션에
 // 이미 분석해서 캐시에 들어있는 레포라 클릭하면 바로 캐시에서 가져와 보여준다.
-const DEMO_NOTIFICATIONS = [
-  { id: 1, repo: "pallets/flask", verdict: "BLOCK" as const, message: "AGPL-3.0-only 라이선스 발견", time: "10분 전" },
-  { id: 2, repo: "pallets/flask", verdict: "REVIEW" as const, message: "GPL-3.0-only 검토 필요", time: "3시간 전" },
+interface DemoNotification {
+  id: number;
+  repo: string;
+  verdict: "REVIEW" | "BLOCK";
+  licenses: string[];
+  time: string;
+}
+
+const DEMO_NOTIFICATIONS: DemoNotification[] = [
+  { id: 1, repo: "pallets/flask", verdict: "BLOCK", licenses: ["AGPL-3.0-only"], time: "10분 전" },
+  { id: 2, repo: "pallets/flask", verdict: "REVIEW", licenses: ["GPL-3.0-only", "LGPL-2.1-only"], time: "3시간 전" },
 ];
+
+const VERDICT_RANK = { BLOCK: 1, REVIEW: 0 } as const;
+
+// "GPL-3.0-only 검토 필요" (1개) / "GPL-3.0-only 등 2개 검토 필요" (여러 개) — 몇 건인지 바로 보이게
+function formatMessage(n: DemoNotification): string {
+  const verb = n.verdict === "BLOCK" ? "조치 필요" : "검토 필요";
+  const [first] = n.licenses;
+  return n.licenses.length > 1 ? `${first} 등 ${n.licenses.length}개 ${verb}` : `${first} ${verb}`;
+}
 
 const Wrapper = styled.div`
   position: relative;
@@ -68,6 +85,19 @@ const PanelHeader = styled.div`
   font-weight: 600;
   color: ${({ theme }) => theme.colors.textSecondary};
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
+`;
+
+// 조치 필요(BLOCK)가 있으면 가장 위에 눈에 띄게 — 나머지는 심각도 순으로 아래에
+const CriticalBanner = styled.div`
+  padding: 0.6rem 0.9rem;
+  border-left: 3px solid ${({ theme }) => theme.colors.error};
+  background: ${({ theme }) => theme.colors.surfaceHover};
+  font-size: 0.8rem;
+`;
+
+const CriticalLabel = styled.span`
+  font-weight: 700;
+  color: ${({ theme }) => theme.colors.error};
 `;
 
 const Item = styled.div`
@@ -183,6 +213,9 @@ export default function NotificationBell() {
   };
 
   const totalCount = DEMO_NOTIFICATIONS.length + (inProgress ? 1 : 0);
+  // BLOCK(조치 필요)이 가장 위로 오도록 심각도 순 정렬
+  const sortedNotifications = [...DEMO_NOTIFICATIONS].sort((a, b) => VERDICT_RANK[b.verdict] - VERDICT_RANK[a.verdict]);
+  const blockItems = sortedNotifications.filter((n) => n.verdict === "BLOCK");
 
   return (
     <Wrapper ref={ref}>
@@ -197,6 +230,11 @@ export default function NotificationBell() {
         <Panel>
           <PanelHeader>최근 스캔 알림</PanelHeader>
           {totalCount === 0 && <EmptyItem>새 알림이 없습니다</EmptyItem>}
+          {blockItems.length > 0 && (
+            <CriticalBanner>
+              <CriticalLabel>조치 필요</CriticalLabel> {blockItems.length}건 — 가장 먼저 확인하세요
+            </CriticalBanner>
+          )}
           {inProgress && (
             <Item onClick={goToInProgress}>
               <InProgressDot />
@@ -211,12 +249,12 @@ export default function NotificationBell() {
               </ItemText>
             </Item>
           )}
-          {DEMO_NOTIFICATIONS.map((n) => (
+          {sortedNotifications.map((n) => (
             <Item key={n.id} onClick={() => goToDetail(n.repo)}>
               <Dot $verdict={n.verdict} />
               <ItemText>
                 <ItemRepo>{n.repo}</ItemRepo>
-                {n.message}
+                {formatMessage(n)}
                 <ItemTime>{n.time}</ItemTime>
               </ItemText>
             </Item>
