@@ -5,12 +5,18 @@ import { connectRepo, disconnectRepo, listRepos, rotateToken } from "../../servi
 import { ConnectedRepoDto, Verdict } from "../../types/mypage";
 import { LoadingSkeleton } from "../../components/common/LoadingSkeleton";
 
-const Card = styled.div`
-  padding: 1rem 1.25rem;
+// 설정 페이지 느낌으로 — 레포마다 카드를 따로 두지 않고 하나의 리스트 박스 안에 구분선으로 나눈다
+const List = styled.div`
   background: ${({ theme }) => theme.colors.surface};
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: 8px;
-  margin-bottom: 0.75rem;
+  overflow: hidden;
+`;
+
+const RowItem = styled.div`
+  padding: 0.9rem 1.25rem;
+  border-bottom: 1px solid ${({ theme }) => theme.colors.border};
+  &:last-child { border-bottom: none; }
 `;
 
 const Form = styled.form`
@@ -152,28 +158,32 @@ export default function ConnectedRepos() {
 
       {repos.length === 0 && <p>아직 연결된 레포가 없습니다.</p>}
 
-      {repos.map((repo) => (
-        <Card key={repo.id}>
-          <RepoRow>
-            <div>
-              <RepoName>{repo.full_name}</RepoName>
-              <Meta>
-                토큰 {repo.token_prefix}...
-                {repo.revoked_at && " · 연결 해제됨"}
-                {repo.last_scan_at && !repo.revoked_at && (
-                  <> · 마지막 스캔: {new Date(repo.last_scan_at).toLocaleString("ko-KR")} ({VERDICT_LABEL[repo.last_verdict!]})</>
+      {repos.length > 0 && (
+        <List>
+          {repos.map((repo) => (
+            <RowItem key={repo.id}>
+              <RepoRow>
+                <div>
+                  <RepoName>{repo.full_name}</RepoName>
+                  <Meta>
+                    토큰 {repo.token_prefix}...
+                    {repo.revoked_at && " · 연결 해제됨"}
+                    {repo.last_scan_at && !repo.revoked_at && (
+                      <> · 마지막 스캔: {new Date(repo.last_scan_at).toLocaleString("ko-KR")} ({VERDICT_LABEL[repo.last_verdict!]})</>
+                    )}
+                  </Meta>
+                </div>
+                {!repo.revoked_at && (
+                  <Actions>
+                    <SmallButton onClick={() => handleRotate(repo.id)}>토큰 재발급</SmallButton>
+                    <DangerButton onClick={() => handleDisconnect(repo.id)}>연결 해제</DangerButton>
+                  </Actions>
                 )}
-              </Meta>
-            </div>
-            {!repo.revoked_at && (
-              <Actions>
-                <SmallButton onClick={() => handleRotate(repo.id)}>토큰 재발급</SmallButton>
-                <DangerButton onClick={() => handleDisconnect(repo.id)}>연결 해제</DangerButton>
-              </Actions>
-            )}
-          </RepoRow>
-        </Card>
-      ))}
+              </RepoRow>
+            </RowItem>
+          ))}
+        </List>
+      )}
     </div>
   );
 }

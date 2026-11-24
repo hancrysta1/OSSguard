@@ -2,7 +2,24 @@ import { useState } from "react";
 import styled from "styled-components";
 import { Verdict } from "../../types/mypage";
 import MonthCalendar from "../../components/mypage/MonthCalendar";
-import { DEMO_REPOS, demoCalendarFor, demoSnapshotsFor } from "./demoData";
+import { DEMO_REPOS, demoAggregateCalendarFor, demoAggregateSnapshotsFor, demoCalendarFor, demoSnapshotsFor } from "./demoData";
+
+const SubTabBar = styled.div`
+  display: flex;
+  gap: 0.4rem;
+  margin-bottom: 1.25rem;
+`;
+
+const SubTabBtn = styled.button<{ $active: boolean }>`
+  padding: 0.45rem 0.9rem;
+  border-radius: 9999px;
+  border: 1px solid ${({ $active, theme }) => ($active ? theme.colors.primary : theme.colors.border)};
+  background: ${({ $active, theme }) => ($active ? theme.colors.primaryLight : "transparent")};
+  color: ${({ $active, theme }) => ($active ? theme.colors.primary : theme.colors.textSecondary)};
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+`;
 
 const PickerSection = styled.div`
   margin-bottom: 1.5rem;
@@ -125,19 +142,37 @@ const DetailBox = styled.pre`
   white-space: pre-wrap;
 `;
 
+const SUB_TABS = [
+  { key: "explore", label: "바로 직접 탐색" },
+  { key: "connected", label: "Repo 연결(CI/CD)" },
+] as const;
+
+type SubTab = (typeof SUB_TABS)[number]["key"];
+
 function today() {
   const d = new Date();
   return { year: d.getFullYear(), month: d.getMonth() + 1 };
 }
 
 export default function ScanHistory() {
+  const [subTab, setSubTab] = useState<SubTab>("explore");
   const [selectedRepoId, setSelectedRepoId] = useState<number>(DEMO_REPOS[0].id);
   const [{ year, month }, setYearMonth] = useState(today());
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [openSnapshotId, setOpenSnapshotId] = useState<number | null>(null);
 
-  const calendar = demoCalendarFor(selectedRepoId, year, month);
-  const snapshots = selectedDate ? demoSnapshotsFor(selectedRepoId, selectedDate) : null;
+  const calendar =
+    subTab === "connected" ? demoCalendarFor(selectedRepoId, year, month) : demoAggregateCalendarFor(year, month);
+  const snapshots = selectedDate
+    ? subTab === "connected"
+      ? demoSnapshotsFor(selectedRepoId, selectedDate)
+      : demoAggregateSnapshotsFor(selectedDate)
+    : null;
+
+  const switchSubTab = (t: SubTab) => {
+    setSubTab(t);
+    setSelectedDate(null);
+  };
 
   const selectRepo = (repoId: number) => {
     setSelectedRepoId(repoId);
@@ -152,18 +187,28 @@ export default function ScanHistory() {
 
   return (
     <div>
-      <PickerSection>
-        <PickerLabel>연결된 레포 ({DEMO_REPOS.length}개) — 하나를 선택하세요</PickerLabel>
-        <RepoList>
-          {DEMO_REPOS.map((repo) => (
-            <RepoCard key={repo.id} $active={selectedRepoId === repo.id} onClick={() => selectRepo(repo.id)}>
-              <RepoIcon>{repo.icon}</RepoIcon>
-              <RepoName>{repo.full_name}</RepoName>
-              <VerdictDot $verdict={repo.last_verdict} />
-            </RepoCard>
-          ))}
-        </RepoList>
-      </PickerSection>
+      <SubTabBar>
+        {SUB_TABS.map((t) => (
+          <SubTabBtn key={t.key} $active={subTab === t.key} onClick={() => switchSubTab(t.key)}>
+            {t.label}
+          </SubTabBtn>
+        ))}
+      </SubTabBar>
+
+      {subTab === "connected" && (
+        <PickerSection>
+          <PickerLabel>연결된 레포 ({DEMO_REPOS.length}개) — 하나를 선택하세요</PickerLabel>
+          <RepoList>
+            {DEMO_REPOS.map((repo) => (
+              <RepoCard key={repo.id} $active={selectedRepoId === repo.id} onClick={() => selectRepo(repo.id)}>
+                <RepoIcon>{repo.icon}</RepoIcon>
+                <RepoName>{repo.full_name}</RepoName>
+                <VerdictDot $verdict={repo.last_verdict} />
+              </RepoCard>
+            ))}
+          </RepoList>
+        </PickerSection>
+      )}
 
       <Layout>
         <CalendarCard>

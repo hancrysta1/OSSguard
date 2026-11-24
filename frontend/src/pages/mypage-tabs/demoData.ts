@@ -18,6 +18,7 @@ export const DEMO_REPOS: DemoRepo[] = [
 ];
 
 const VERDICT_CYCLE: Verdict[] = ["PASS", "PASS", "PASS", "REVIEW", "BLOCK"];
+const VERDICT_RANK: Record<Verdict, number> = { PASS: 0, REVIEW: 1, BLOCK: 2 };
 
 export function demoCalendarFor(repoId: number, year: number, month: number): CalendarMonthDto {
   const daysInMonth = new Date(year, month, 0).getDate();
@@ -31,6 +32,27 @@ export function demoCalendarFor(repoId: number, year: number, month: number): Ca
     result[dateStr] = { count, worst_verdict: verdict };
   }
   return result;
+}
+
+// "바로 직접 탐색" — 레포를 먼저 고르지 않고 모든 연결된 레포를 합쳐서 바로 보여주는 뷰.
+export function demoAggregateCalendarFor(year: number, month: number): CalendarMonthDto {
+  const combined: CalendarMonthDto = {};
+  for (const repo of DEMO_REPOS) {
+    for (const [date, info] of Object.entries(demoCalendarFor(repo.id, year, month))) {
+      const prev = combined[date];
+      combined[date] = prev
+        ? {
+            count: prev.count + info.count,
+            worst_verdict: VERDICT_RANK[info.worst_verdict] > VERDICT_RANK[prev.worst_verdict] ? info.worst_verdict : prev.worst_verdict,
+          }
+        : { ...info };
+    }
+  }
+  return combined;
+}
+
+export function demoAggregateSnapshotsFor(date: string): ScanSnapshotDto[] {
+  return DEMO_REPOS.flatMap((repo) => demoSnapshotsFor(repo.id, date));
 }
 
 export function demoSnapshotsFor(repoId: number, date: string): ScanSnapshotDto[] {
