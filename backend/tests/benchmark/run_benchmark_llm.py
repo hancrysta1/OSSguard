@@ -89,6 +89,16 @@ LLM_PROMPT = """당신은 코드 보안 분석가입니다. 아래 코드에서 
 {{"verdict": "safe" 또는 "malicious", "reason": "한국어로 1문장 판단 근거"}}"""
 
 
+VERDICT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "verdict": {"type": "string", "enum": ["safe", "malicious"]},
+        "reason": {"type": "string"},
+    },
+    "required": ["verdict", "reason"],
+}
+
+
 async def _ask_llm(code: str, flags: list) -> dict:
     """Ollama에 코드 의도 판단 요청"""
     try:
@@ -98,6 +108,7 @@ async def _ask_llm(code: str, flags: list) -> dict:
         response = ollama.chat(
             model="llama3.2:1b",
             messages=[{"role": "user", "content": prompt}],
+            format=VERDICT_SCHEMA,
             options={"temperature": 0.1, "num_predict": 256},
         )
         content = response["message"]["content"].strip()

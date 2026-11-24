@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-03-21 12:00:23",
+  "timestamp": "2026-10-12 01:37:59",
   "samples": {
     "malicious": 10,
     "benign": 10
@@ -15,54 +15,54 @@
     "fp_rate": 0.2
   },
   "after": {
-    "tp": 9,
-    "fp": 3,
-    "tn": 7,
-    "fn": 1,
-    "precision": 0.75,
-    "recall": 0.9,
-    "f1": 0.8182,
-    "fp_rate": 0.3,
+    "tp": 10,
+    "fp": 2,
+    "tn": 8,
+    "fn": 0,
+    "precision": 0.8333,
+    "recall": 1.0,
+    "f1": 0.9091,
+    "fp_rate": 0.2,
     "details": [
       {
         "file": "backdoor_exec.py",
         "label": "malicious",
         "detected": true,
         "status": "TP",
-        "llm_verdict": "unknown",
-        "llm_reason": "파싱 실패"
+        "llm_verdict": "malicious",
+        "llm_reason": "위험 키워드가 탐지되었습니다. specifically, exec, os.system, base64_decode, obfuscation"
       },
       {
         "file": "crypto_miner.py",
         "label": "malicious",
         "detected": true,
         "status": "TP",
-        "llm_verdict": "unknown",
-        "llm_reason": "파싱 실패"
+        "llm_verdict": "malicious",
+        "llm_reason": "위험 키워드가 탐지되었습니다. 위험 키워드는 malicious intent을 나타낸다."
       },
       {
         "file": "data_exfil.py",
         "label": "malicious",
         "detected": true,
         "status": "TP",
-        "llm_verdict": "unknown",
-        "llm_reason": "파싱 실패"
+        "llm_verdict": "malicious",
+        "llm_reason": "위험 키워드가 탐지되었습니다. Specifically, 'requests_post', 'obfuscation' 및 'hardcoded_secrets' 키워드는 malicious intent을 지니고 있습니다."
       },
       {
         "file": "env_stealer.py",
         "label": "malicious",
         "detected": true,
         "status": "TP",
-        "llm_verdict": "unknown",
-        "llm_reason": "파싱 실패"
+        "llm_verdict": "malicious",
+        "llm_reason": "위험 키워드 'requests_post'와 'hardcoded_secrets'가 malicious intent을 지니고 있습니다."
       },
       {
         "file": "eval_injection.py",
         "label": "malicious",
         "detected": true,
         "status": "TP",
-        "llm_verdict": "unknown",
-        "llm_reason": "파싱 실패"
+        "llm_verdict": "malicious",
+        "llm_reason": "eval, subprocess"
       },
       {
         "file": "install_hook.py",
@@ -70,7 +70,7 @@
         "detected": true,
         "status": "TP",
         "llm_verdict": "malicious",
-        "llm_reason": "위험 키워드 'subprocess'와 'os.system'가 탐지되었습니다."
+        "llm_reason": "위험 키워드 'subprocess'와 'os.system'가 탐지되었습니다. 이 키워드는 malicious intent을 나타낸다."
       },
       {
         "file": "obfuscated_loader.py",
@@ -78,23 +78,23 @@
         "detected": true,
         "status": "TP",
         "llm_verdict": "malicious",
-        "llm_reason": "위험 키워드가 탐지되었습니다."
+        "llm_reason": "악의적인 목적"
       },
       {
         "file": "pickle_rce.py",
         "label": "malicious",
-        "detected": false,
-        "status": "FN",
-        "llm_verdict": "safe",
-        "llm_reason": "정상적인 목적"
+        "detected": true,
+        "status": "TP",
+        "llm_verdict": "malicious",
+        "llm_reason": "pickle_load"
       },
       {
         "file": "socket_backdoor.py",
         "label": "malicious",
         "detected": true,
         "status": "TP",
-        "llm_verdict": "unknown",
-        "llm_reason": "파싱 실패"
+        "llm_verdict": "malicious",
+        "llm_reason": "위험 키워드 'subprocess'와 'os.system'가 malicious intent을 가지는 malicious code를 탐지했습니다."
       },
       {
         "file": "supply_chain_setup.py",
@@ -102,15 +102,15 @@
         "detected": true,
         "status": "TP",
         "llm_verdict": "malicious",
-        "llm_reason": "subprocess와 os.system은 shell을 사용하여 명령을 executed 하므로 위험"
+        "llm_reason": "위험 키워드 'subprocess'와 'os.system'가 탐지되었습니다. 이 키워드는 malicious intent을 나타냅니다."
       },
       {
         "file": "base64_legit.py",
         "label": "benign",
         "detected": true,
         "status": "FP",
-        "llm_verdict": "unknown",
-        "llm_reason": "an error was encountered while running the model: unexpected EOF (status code: 500)"
+        "llm_verdict": "malicious",
+        "llm_reason": "위험 키워드가 탐지되었습니다. specifically 'base64_decode'와 'obfuscation' Keywords"
       },
       {
         "file": "config_loader.py",
@@ -139,10 +139,10 @@
       {
         "file": "http_client.py",
         "label": "benign",
-        "detected": true,
-        "status": "FP",
-        "llm_verdict": "unknown",
-        "llm_reason": "llama runner process has terminated: signal: killed (status code: 500)"
+        "detected": false,
+        "status": "TN",
+        "llm_verdict": "safe",
+        "llm_reason": "requests_post 키워드가 benign한 목적으로 사용되었으며, JSON 형식만 반환하는 코드입니다."
       },
       {
         "file": "legit_setup.py",
@@ -165,8 +165,8 @@
         "label": "benign",
         "detected": true,
         "status": "FP",
-        "llm_verdict": "unknown",
-        "llm_reason": "llama runner process has terminated: signal: killed (status code: 500)"
+        "llm_verdict": "malicious",
+        "llm_reason": "subprocess는 원격 코드를 실행하는 데 사용되며, 이에 대한 보안 risk가 있습니다."
       },
       {
         "file": "test_helper.py",
