@@ -1,0 +1,155 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import styled from "styled-components";
+
+// 데모 데이터 — 마이페이지와 마찬가지로 API 연동 전까지는 더미로 보여준다.
+// 실제 연동 시 /mypage/snapshots를 최근 순으로 가져와 교체하면 된다. PASS(이상없음)는
+// 알림으로 띄울 만한 일이 아니라서 애초에 목록에 넣지 않는다.
+const DEMO_NOTIFICATIONS = [
+  { id: 1, repo: "demo-org/user-api", verdict: "BLOCK" as const, message: "AGPL-3.0-only 라이선스 발견", time: "10분 전" },
+  { id: 2, repo: "demo-org/web-frontend", verdict: "REVIEW" as const, message: "GPL-3.0-only 검토 필요", time: "3시간 전" },
+];
+
+const Wrapper = styled.div`
+  position: relative;
+  margin-left: auto;
+`;
+
+const BellButton = styled.button`
+  position: relative;
+  background: none;
+  border: none;
+  cursor: pointer;
+  line-height: 1;
+  padding: 0.3rem;
+  color: ${({ theme }) => theme.colors.text};
+  display: flex;
+`;
+
+const Badge = styled.span`
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 9999px;
+  background: ${({ theme }) => theme.colors.error};
+  color: white;
+  font-size: 0.6rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+`;
+
+const Panel = styled.div`
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  width: 280px;
+  background: ${({ theme }) => theme.colors.surface};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  border-radius: 10px;
+  box-shadow: ${({ theme }) => theme.shadows.md};
+  z-index: 50;
+  overflow: hidden;
+`;
+
+const PanelHeader = styled.div`
+  padding: 0.6rem 0.9rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: ${({ theme }) => theme.colors.textSecondary};
+  border-bottom: 1px solid ${({ theme }) => theme.colors.border};
+`;
+
+const Item = styled.div`
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  border-bottom: 1px solid ${({ theme }) => theme.colors.border};
+  cursor: pointer;
+  &:last-child { border-bottom: none; }
+  &:hover { background: ${({ theme }) => theme.colors.surfaceHover}; }
+`;
+
+const EmptyItem = styled.div`
+  padding: 1rem 0.9rem;
+  font-size: 0.8rem;
+  color: ${({ theme }) => theme.colors.textSecondary};
+  text-align: center;
+`;
+
+const Dot = styled.span<{ $verdict: "REVIEW" | "BLOCK" }>`
+  flex-shrink: 0;
+  margin-top: 0.3rem;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: ${({ $verdict, theme }) => ($verdict === "REVIEW" ? theme.colors.medium : theme.colors.error)};
+`;
+
+const ItemText = styled.div`
+  font-size: 0.8rem;
+  line-height: 1.4;
+`;
+
+const ItemRepo = styled.div`
+  font-weight: 600;
+`;
+
+const ItemTime = styled.div`
+  font-size: 0.7rem;
+  color: ${({ theme }) => theme.colors.textSecondary};
+  margin-top: 0.1rem;
+`;
+
+export default function NotificationBell() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const onClickOutside = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onClickOutside);
+    return () => document.removeEventListener("mousedown", onClickOutside);
+  }, []);
+
+  const goToDetail = (repo: string) => {
+    // 홈 화면 검색/히스토리에서 쓰는 것과 같은 이동 방식 (HomePage.tsx 참고)
+    navigate(`/analysis?url=${encodeURIComponent(`https://github.com/${repo}`)}&tab=vulnerability`);
+    setOpen(false);
+  };
+
+  return (
+    <Wrapper ref={ref}>
+      <BellButton onClick={() => setOpen((o) => !o)} aria-label="알림">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M18 8a6 6 0 1 0-12 0c0 3.5-1 5.5-1.5 6.5A1 1 0 0 0 5.4 16h13.2a1 1 0 0 0 .9-1.5C19 13.5 18 11.5 18 8Z" />
+          <path d="M9.5 19a2.5 2.5 0 0 0 5 0" />
+        </svg>
+        {DEMO_NOTIFICATIONS.length > 0 && <Badge>{DEMO_NOTIFICATIONS.length}</Badge>}
+      </BellButton>
+      {open && (
+        <Panel>
+          <PanelHeader>최근 스캔 알림</PanelHeader>
+          {DEMO_NOTIFICATIONS.length === 0 && <EmptyItem>새 알림이 없습니다</EmptyItem>}
+          {DEMO_NOTIFICATIONS.map((n) => (
+            <Item key={n.id} onClick={() => goToDetail(n.repo)}>
+              <Dot $verdict={n.verdict} />
+              <ItemText>
+                <ItemRepo>{n.repo}</ItemRepo>
+                {n.message}
+                <ItemTime>{n.time}</ItemTime>
+              </ItemText>
+            </Item>
+          ))}
+        </Panel>
+      )}
+    </Wrapper>
+  );
+}
