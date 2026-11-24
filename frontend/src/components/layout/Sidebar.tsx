@@ -1,6 +1,7 @@
 import { useLocation, useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import { useTheme } from "../../context/ThemeContext";
+import { useAuth } from "../../context/AuthContext";
 
 const SidebarContainer = styled.nav`
   width: 230px;
@@ -73,6 +74,7 @@ export default function Sidebar() {
   const location = useLocation();
   const navigate = useNavigate();
   const { isDark, toggleTheme } = useTheme();
+  const { user, isAuthenticated, logout } = useAuth();
   const path = location.pathname;
   const params = new URLSearchParams(location.search);
   const tab = params.get("tab") || "overview";
@@ -93,6 +95,9 @@ export default function Sidebar() {
       <Section>
         <NavItem $active={path === "/"} onClick={() => navTo("/")}>
           Home
+        </NavItem>
+        <NavItem $active={path === "/mypage"} onClick={() => navTo("/mypage")}>
+          마이페이지{isAuthenticated && user ? ` (${user.github_login})` : ""}
         </NavItem>
       </Section>
 
@@ -123,6 +128,11 @@ export default function Sidebar() {
       <Spacer />
 
       <ThemeToggle>
+        {isAuthenticated && (
+          <ToggleBtn onClick={() => { logout(); navTo("/"); }} style={{ marginBottom: "0.5rem" }}>
+            로그아웃
+          </ToggleBtn>
+        )}
         <ToggleBtn onClick={toggleTheme}>
           {isDark ? "Light Mode" : "Dark Mode"}
         </ToggleBtn>

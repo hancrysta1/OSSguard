@@ -1,0 +1,44 @@
+export type Verdict = "PASS" | "REVIEW" | "BLOCK";
+
+export interface ConnectedRepoDto {
+  id: number;
+  full_name: string;
+  token_prefix: string;
+  created_at: string;
+  revoked_at: string | null;
+  last_scan_at: string | null;
+  last_verdict: Verdict | null;
+}
+
+export interface RepoTokenDto {
+  id: number;
+  full_name: string;
+  ci_token: string;
+}
+
+export interface ScanSnapshotDto {
+  id: number;
+  repo_id: number;
+  repo_full_name: string;
+  ran_at: string;
+  scan_date: string;
+  verdict: Verdict;
+  check_name: string;
+  banned_count: number;
+  review_count: number;
+  commit_sha: string | null;
+  branch: string | null;
+  ci_run_url: string | null;
+  tool_version: string | null;
+}
+
+export interface ScanSnapshotDetailDto extends ScanSnapshotDto {
+  raw_result: Record<string, unknown>;
+}
+
+export interface CalendarDayDto {
+  count: number;
+  worst_verdict: Verdict;
+}
+
+export type CalendarMonthDto = Record<string, CalendarDayDto>;
