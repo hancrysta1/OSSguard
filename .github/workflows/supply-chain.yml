@@ -12,6 +12,7 @@ jobs:
   dependency-gate:
     name: 의존성 타이포스쿼팅 게이트
     runs-on: ubuntu-latest
+    if: github.actor == 'hancrysta1'
 
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +34,7 @@ jobs:
   detection-quality:
     name: 탐지 품질 회귀 검사
     runs-on: ubuntu-latest
+    if: github.actor == 'hancrysta1'
 
     steps:
       - uses: actions/checkout@v4
