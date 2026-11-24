@@ -109,7 +109,11 @@ def _clone_repo(github_url: str, task_id: str | None = None) -> str | None:
     if not match:
         return None
     _, repo_name = match.groups()
-    repo_path = os.path.abspath(f"./{repo_name}")
+    # 레포 이름만으로 경로를 잡으면, 같은 레포를 동시에 분석하는 작업이 서로의 클론
+    # 디렉토리를 rmtree로 지워버리는 레이스 컨디션이 생긴다(docs/TROUBLESHOOTING.md 3번).
+    # task_id를 경로에 섞어 작업마다 디렉토리를 분리한다.
+    dir_name = f"{repo_name}-{task_id}" if task_id else repo_name
+    repo_path = os.path.abspath(f"./{dir_name}")
     if os.path.exists(repo_path):
         shutil.rmtree(repo_path)
 
@@ -140,6 +144,9 @@ def github_analysis_task(self, github_url: str):
 
     r = _get_redis()
     r.set(f"task_status:{task_id}", "running")
+    # URL에서 바로 뽑는다 — repo_path(디렉토리명)는 task_id가 섞여 있어 표시용 이름으로 못 쓴다.
+    repository_name = github_url.rstrip("/").split("/")[-1]
+    repo_path = None
 
     try:
         # Clone
@@ -207,7 +214,7 @@ def github_analysis_task(self, github_url: str):
         security_overview = summarize_security_analysis(sca_data, sbom_data, requirements_path)
 
         analysis_result = {
-            "repository": repo_path.split("/")[-1] if "/" in repo_path else repo_path,
+            "repository": repository_name,
             "analysis_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "package_count": len(sbom_data.get("packages", [])),
             "security_overview": security_overview,
@@ -228,7 +235,6 @@ def github_analysis_task(self, github_url: str):
         _publish_progress(task_id, "ai", "completed", 95, "AI analysis complete")
 
         # Store in Redis
-        repository_name = github_url.split("/")[-1]
         r.set(f"dashboard:{repository_name}", json.dumps(analysis_result))
         r.set(f"task_status:{task_id}", "completed")
         _publish_progress(task_id, "done", "completed", 100, "Analysis complete")
@@ -241,6 +247,12 @@ def github_analysis_task(self, github_url: str):
         r.set(f"task_status:{task_id}", "failed")
         _publish_progress(task_id, "error", "failed", 0, str(e))
         return {"error": str(e)}
+
+    finally:
+        # 이제 작업마다 디렉토리가 분리돼 있으니(위 _clone_repo 참고), 다음 작업이 지워줄 걱정 없이
+        # 이 작업이 끝나면 바로 치운다. 안 지우면 분석할 때마다 디렉토리가 쌓인다.
+        if repo_path and os.path.exists(repo_path):
+            shutil.rmtree(repo_path, ignore_errors=True)
 
 
 @celery_app.task(bind=True)
