@@ -1,0 +1,88 @@
+"""POST /ingest/snapshot — CI 토큰 인증 + 스냅샷 저장 회귀 테스트.
+
+실제 DB 대신 임시 SQLite 파일로 get_db 의존성을 오버라이드한다. GitHub OAuth는 전혀
+필요 없다 — ConnectedRepo 행을 ORM으로 직접 만들고 발급 로직(generate_ci_token/hash_ci_token)만
+그대로 써서 CI 토큰 인증 경로를 검증한다.
+"""
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.db.database import Base, get_db
+from app.db.models import ConnectedRepo, User
+from app.main import app
+from app.utils.auth import generate_ci_token, hash_ci_token
+
+
+@pytest.fixture
+def client(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    TestSession = sessionmaker(bind=engine)
+
+    def override_get_db():
+        db = TestSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    session = TestSession()
+    user = User(github_id=42, github_login="demo")
+    session.add(user)
+    session.commit()
+
+    raw_token = generate_ci_token()
+    repo = ConnectedRepo(
+        user_id=user.id, full_name="demo/repo", token_hash=hash_ci_token(raw_token), token_prefix=raw_token[:9]
+    )
+    session.add(repo)
+    session.commit()
+    repo_id = repo.id
+    session.close()
+
+    with TestClient(app) as c:
+        c.ci_token = raw_token  # type: ignore[attr-defined]
+        c.repo_id = repo_id  # type: ignore[attr-defined]
+        c.test_session_factory = TestSession  # type: ignore[attr-defined]
+        yield c
+
+    app.dependency_overrides.clear()
+
+
+def test_ingest_snapshot_with_valid_token(client):
+    resp = client.post(
+        "/ingest/snapshot",
+        headers={"Authorization": f"Bearer {client.ci_token}"},
+        json={"verdict": "BLOCK", "result": {"banned": [{"license": "AGPL-3.0-only", "packages": ["x"]}]}},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "id" in body
+
+    db = client.test_session_factory()
+    from app.db.models import ScanSnapshot
+
+    snap = db.query(ScanSnapshot).filter_by(id=body["id"]).one()
+    assert snap.repo_id == client.repo_id
+    assert snap.verdict == "BLOCK"
+    assert snap.banned_count == 1
+    db.close()
+
+
+def test_ingest_snapshot_rejects_invalid_token(client):
+    resp = client.post(
+        "/ingest/snapshot",
+        headers={"Authorization": "Bearer not-a-real-token"},
+        json={"verdict": "PASS", "result": {}},
+    )
+    assert resp.status_code == 401
+
+
+def test_ingest_snapshot_rejects_missing_auth_header(client):
+    resp = client.post("/ingest/snapshot", json={"verdict": "PASS", "result": {}})
+    assert resp.status_code == 401

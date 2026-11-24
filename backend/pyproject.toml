@@ -16,6 +16,8 @@ dependencies = [
     "websockets>=14.0",
     "httpx>=0.28.0",
     "pyyaml>=6.0.0",
+    "sqlalchemy>=2.0.0",
+    "pyjwt>=2.9.0",
 ]
 
 [project.optional-dependencies]

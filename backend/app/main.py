@@ -3,8 +3,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.utils.logging import setup_logging, get_logger
-from app.routers import github, pypi_npm, ws
+from app.routers import github, pypi_npm, ws, repos, ingest, mypage
 from app.routers.ai import router as ai_router
+from app.db.database import init_db
 
 setup_logging()
 log = get_logger(__name__)
@@ -13,6 +14,7 @@ log = get_logger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     log.info("app_starting")
+    init_db()
     yield
     log.info("app_stopped")
 
@@ -37,6 +39,9 @@ app.include_router(github.router)
 app.include_router(pypi_npm.router)
 app.include_router(ws.router)
 app.include_router(ai_router)
+app.include_router(repos.router)
+app.include_router(ingest.router)
+app.include_router(mypage.router)
 
 
 @app.get("/health")

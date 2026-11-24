@@ -54,3 +54,6 @@ protos/*_pb2_grpc.py
 *포폴*
 *자기소개서*
 /temp_docs/
+
+# 계정/CI 리포팅 SQLite DB (RFC: mypage 기능)
+backend/data/
