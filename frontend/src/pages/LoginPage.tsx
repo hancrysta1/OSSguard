@@ -4,11 +4,10 @@ import { Navigate } from "react-router-dom";
 import { getGithubLoginUrl } from "../services/auth";
 
 const Wrapper = styled.div`
-  min-height: 100vh;
+  min-height: 60vh;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: ${({ theme }) => theme.colors.bg};
 `;
 
 const Card = styled.div`

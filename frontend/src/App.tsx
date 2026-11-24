@@ -9,12 +9,12 @@ import AuthCallbackPage from "./pages/AuthCallbackPage";
 function App() {
   return (
     <Routes>
-      <Route path="/login" element={<LoginPage />} />
       <Route path="/auth/callback" element={<AuthCallbackPage />} />
       <Route element={<AppLayout />}>
         <Route path="/" element={<HomePage />} />
         <Route path="/analysis" element={<AnalysisPage />} />
         <Route path="/mypage" element={<MyPage />} />
+        <Route path="/login" element={<LoginPage />} />
       </Route>
     </Routes>
   );
