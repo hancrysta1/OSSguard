@@ -5,9 +5,14 @@ import styled from "styled-components";
 // 데모 데이터 — 마이페이지와 마찬가지로 API 연동 전까지는 더미로 보여준다.
 // 실제 연동 시 /mypage/snapshots를 최근 순으로 가져와 교체하면 된다. PASS(이상없음)는
 // 알림으로 띄울 만한 일이 아니라서 애초에 목록에 넣지 않는다.
+//
+// repo는 반드시 "실제로 분석해서 캐시에 들어있는" 레포여야 한다 — AnalysisPage는 캐시를
+// 먼저 조회하고 없으면 새로 분석을 시작하는데(hooks/useAnalysis.ts), 존재하지 않는 레포를
+// 가리키면 클릭할 때마다 git clone을 새로 시도하다 실패한다. pallets/flask는 이번 세션에
+// 이미 분석해서 캐시에 들어있는 레포라 클릭하면 바로 캐시에서 가져와 보여준다.
 const DEMO_NOTIFICATIONS = [
-  { id: 1, repo: "demo-org/user-api", verdict: "BLOCK" as const, message: "AGPL-3.0-only 라이선스 발견", time: "10분 전" },
-  { id: 2, repo: "demo-org/web-frontend", verdict: "REVIEW" as const, message: "GPL-3.0-only 검토 필요", time: "3시간 전" },
+  { id: 1, repo: "pallets/flask", verdict: "BLOCK" as const, message: "AGPL-3.0-only 라이선스 발견", time: "10분 전" },
+  { id: 2, repo: "pallets/flask", verdict: "REVIEW" as const, message: "GPL-3.0-only 검토 필요", time: "3시간 전" },
 ];
 
 const Wrapper = styled.div`
