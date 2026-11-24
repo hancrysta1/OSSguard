@@ -78,6 +78,7 @@ export default function Sidebar() {
   const path = location.pathname;
   const params = new URLSearchParams(location.search);
   const tab = params.get("tab") || "overview";
+  const onAnalysisTab = (t: string) => path === "/analysis" && tab === t;
 
   const navTo = (path: string) => navigate(path);
   const navToTab = (t: string) => {
@@ -85,8 +86,6 @@ export default function Sidebar() {
     currentParams.set("tab", t);
     navigate(`/analysis?${currentParams.toString()}`);
   };
-
-  const isAnalysis = path === "/analysis";
 
   return (
     <SidebarContainer>
@@ -101,29 +100,31 @@ export default function Sidebar() {
         </NavItem>
       </Section>
 
-      {isAnalysis && (
-        <Section>
-          <SectionTitle>분석</SectionTitle>
-          <NavItem $active={tab === "overview"} onClick={() => navToTab("overview")}>
-            {"\uD83D\uDCCA"} 종합 분석
-          </NavItem>
-          <NavItem $active={tab === "sbom"} onClick={() => navToTab("sbom")}>
-            {"\uD83D\uDCE6"} SBOM 분석
-          </NavItem>
-          <NavItem $active={tab === "vulnerability"} onClick={() => navToTab("vulnerability")}>
-            {"\u26A0\uFE0F"} 취약점 분석
-          </NavItem>
-          <NavItem $active={tab === "update"} onClick={() => navToTab("update")}>
-            {"\uD83D\uDD04"} 패키지 업데이트
-          </NavItem>
-          <NavItem $active={tab === "detection"} onClick={() => navToTab("detection")}>
-            {"\uD83D\uDEE1\uFE0F"} 악성 코드 탐지
-          </NavItem>
-          <NavItem $active={tab === "ai"} onClick={() => navToTab("ai")}>
-            {"\uD83E\uDD16"} AI 분석
-          </NavItem>
-        </Section>
-      )}
+      {/* path와 무관하게 항상 같은 자리에 고정 — 들어갈 때마다 생겼다 사라지면 깜빡이는 것처럼 보여서 고정값으로 둔다 */}
+      <Section>
+        <SectionTitle>분석</SectionTitle>
+        <NavItem $active={onAnalysisTab("overview")} onClick={() => navToTab("overview")}>
+          종합 분석
+        </NavItem>
+        <NavItem $active={onAnalysisTab("sbom")} onClick={() => navToTab("sbom")}>
+          SBOM 분석
+        </NavItem>
+        <NavItem $active={onAnalysisTab("vulnerability")} onClick={() => navToTab("vulnerability")}>
+          취약점 분석
+        </NavItem>
+        <NavItem $active={onAnalysisTab("update")} onClick={() => navToTab("update")}>
+          패키지 업데이트
+        </NavItem>
+        <NavItem $active={onAnalysisTab("detection")} onClick={() => navToTab("detection")}>
+          악성 코드 탐지
+        </NavItem>
+        <NavItem $active={onAnalysisTab("license")} onClick={() => navToTab("license")}>
+          라이선스 컴플라이언스
+        </NavItem>
+        <NavItem $active={onAnalysisTab("ai")} onClick={() => navToTab("ai")}>
+          AI 분석
+        </NavItem>
+      </Section>
 
       <Spacer />
 
