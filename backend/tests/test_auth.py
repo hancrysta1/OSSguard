@@ -17,22 +17,7 @@ from app.db.database import Base, get_db
 from app.db.models import User
 from app.main import app
 from app.utils.auth import create_access_token
-
-
-class _FakeRedis:
-    """oauth_state:{state} 저장/조회/삭제만 지원하는 인메모리 대체물."""
-
-    def __init__(self):
-        self._store: dict[str, str] = {}
-
-    def set(self, key, value, ex=None):
-        self._store[key] = value
-
-    def get(self, key):
-        return self._store.get(key)
-
-    def delete(self, key):
-        self._store.pop(key, None)
+from tests.conftest import FakeRedis
 
 
 @pytest.fixture
@@ -49,7 +34,7 @@ def client(tmp_path, monkeypatch):
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
-    monkeypatch.setattr("app.routers.auth.redis_client", _FakeRedis())
+    monkeypatch.setattr("app.routers.auth.redis_client", FakeRedis())
 
     with TestClient(app, follow_redirects=False) as c:
         c.session_factory = TestSession  # type: ignore[attr-defined]

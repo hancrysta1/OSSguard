@@ -9,9 +9,14 @@ from app.db.models import ConnectedRepo, ScanSnapshot
 from app.schemas.ingest import SnapshotIn
 from app.utils.auth import get_repo_by_ci_token
 from app.utils.logging import get_logger
+from app.utils.rate_limit import check_rate_limit
 
 log = get_logger(__name__)
 router = APIRouter(prefix="/ingest", tags=["ingest"])
+
+# CI 설정 버그나 악의적 반복 호출로부터 보호하는 용도 — 정상적인 CI 재시도는 여유 있게 통과시킨다.
+_RATE_LIMIT = 20
+_RATE_LIMIT_WINDOW_SECONDS = 60
 
 
 @router.post("/snapshot")
@@ -21,6 +26,8 @@ async def ingest_snapshot(
     db: Session = Depends(get_db),
 ):
     """외부 레포의 CI가 체크를 돌릴 때마다 결과를 보고하는 엔드포인트."""
+    check_rate_limit(f"ingest:{repo.token_hash}", _RATE_LIMIT, _RATE_LIMIT_WINDOW_SECONDS)
+
     ran_at = body.ran_at or datetime.utcnow()
 
     snapshot = ScanSnapshot(

@@ -14,10 +14,11 @@ from app.db.database import Base, get_db
 from app.db.models import ConnectedRepo, User
 from app.main import app
 from app.utils.auth import generate_ci_token, hash_ci_token
+from tests.conftest import FakeRedis
 
 
 @pytest.fixture
-def client(tmp_path):
+def client(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(bind=engine)
     TestSession = sessionmaker(bind=engine)
@@ -30,6 +31,7 @@ def client(tmp_path):
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
+    monkeypatch.setattr("app.utils.rate_limit.redis_client", FakeRedis())
 
     session = TestSession()
     user = User(github_id=42, github_login="demo")
@@ -113,3 +115,47 @@ def test_ingest_snapshot_rejects_invalid_token(client):
 def test_ingest_snapshot_rejects_missing_auth_header(client):
     resp = client.post("/ingest/snapshot", json={"verdict": "PASS", "result": {}})
     assert resp.status_code == 401
+
+
+def test_ingest_snapshot_rate_limited_after_threshold(client):
+    from app.routers import ingest as ingest_module
+
+    headers = {"Authorization": f"Bearer {client.ci_token}"}
+    body = {"verdict": "PASS", "result": {}}
+
+    for _ in range(ingest_module._RATE_LIMIT):
+        resp = client.post("/ingest/snapshot", headers=headers, json=body)
+        assert resp.status_code == 200
+
+    blocked = client.post("/ingest/snapshot", headers=headers, json=body)
+    assert blocked.status_code == 429
+
+
+def test_ingest_snapshot_rate_limit_is_per_token(client):
+    from app.routers import ingest as ingest_module
+
+    headers = {"Authorization": f"Bearer {client.ci_token}"}
+    body = {"verdict": "PASS", "result": {}}
+
+    for _ in range(ingest_module._RATE_LIMIT):
+        client.post("/ingest/snapshot", headers=headers, json=body)
+
+    # 다른 레포(다른 토큰)는 영향을 받지 않아야 한다.
+    session = client.test_session_factory()
+    existing_user = session.query(User).one()
+    other_raw_token = generate_ci_token()
+    session.add(
+        ConnectedRepo(
+            user_id=existing_user.id,
+            full_name="other/repo",
+            token_hash=hash_ci_token(other_raw_token),
+            token_prefix="ossg_other",
+        )
+    )
+    session.commit()
+    session.close()
+
+    resp = client.post(
+        "/ingest/snapshot", headers={"Authorization": f"Bearer {other_raw_token}"}, json=body
+    )
+    assert resp.status_code == 200
