@@ -18,6 +18,8 @@ interface State {
   messages: WSMessage[];
   /** Pre-computed stage status map to avoid repeated array filtering */
   stageStatus: Record<string, WSMessage>;
+  /** 알림 벨에서 "몇 초 전 시작"을 보여주기 위한 시작 시각 (loading 중에만 의미 있음) */
+  startedAt: number | null;
 }
 
 type Action =
@@ -39,6 +41,7 @@ const initialState: State = {
   taskId: null,
   messages: [],
   stageStatus: {},
+  startedAt: null,
 };
 
 function reducer(state: State, action: Action): State {
@@ -46,7 +49,16 @@ function reducer(state: State, action: Action): State {
     case "SET_TARGET":
       return { ...state, analysisType: action.payload.analysisType, targetUrl: action.payload.targetUrl };
     case "SET_LOADING":
-      return { ...state, status: "loading", error: null, progress: 0, taskId: action.payload.taskId || null, messages: [], stageStatus: {} };
+      return {
+        ...state,
+        status: "loading",
+        error: null,
+        progress: 0,
+        taskId: action.payload.taskId || null,
+        messages: [],
+        stageStatus: {},
+        startedAt: Date.now(),
+      };
     case "SET_PROGRESS":
       return { ...state, progress: action.payload };
     case "SET_SUCCESS":
