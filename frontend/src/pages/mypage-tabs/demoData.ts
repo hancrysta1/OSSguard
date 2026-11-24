@@ -1,0 +1,59 @@
+// 데모용 더미 데이터 — 아직 API 연동 전, UI 모양만 먼저 확인하기 위한 것.
+// 실제 연동 시 이 파일을 지우고 services/mypage.ts, services/repos.ts 호출로 교체한다.
+import { CalendarMonthDto, ScanSnapshotDto, Verdict } from "../../types/mypage";
+
+export interface DemoRepo {
+  id: number;
+  full_name: string;
+  icon: string;
+  last_verdict: Verdict;
+}
+
+export const DEMO_REPOS: DemoRepo[] = [
+  { id: 1, full_name: "demo-org/payment-service", icon: "\u{1F4B3}", last_verdict: "PASS" },
+  { id: 2, full_name: "demo-org/user-api", icon: "\u{1F510}", last_verdict: "BLOCK" },
+  { id: 3, full_name: "demo-org/web-frontend", icon: "\u{1F5A5}️", last_verdict: "REVIEW" },
+  { id: 4, full_name: "demo-org/data-pipeline", icon: "\u{1F4CA}", last_verdict: "PASS" },
+  { id: 5, full_name: "demo-org/mobile-app", icon: "\u{1F4F1}", last_verdict: "PASS" },
+];
+
+const VERDICT_CYCLE: Verdict[] = ["PASS", "PASS", "PASS", "REVIEW", "BLOCK"];
+
+export function demoCalendarFor(repoId: number, year: number, month: number): CalendarMonthDto {
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const result: CalendarMonthDto = {};
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    if ((repoId * 31 + day * 7) % 5 === 0) continue; // 매일 돌지는 않는다는 느낌
+    const verdict = VERDICT_CYCLE[(repoId + day) % VERDICT_CYCLE.length];
+    const count = 1 + ((repoId + day) % 2);
+    const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    result[dateStr] = { count, worst_verdict: verdict };
+  }
+  return result;
+}
+
+export function demoSnapshotsFor(repoId: number, date: string): ScanSnapshotDto[] {
+  const repo = DEMO_REPOS.find((r) => r.id === repoId);
+  if (!repo) return [];
+
+  const [year, month] = date.split("-").map(Number);
+  const marker = demoCalendarFor(repoId, year, month)[date];
+  if (!marker) return [];
+
+  return Array.from({ length: marker.count }, (_, i) => ({
+    id: repoId * 1000 + i,
+    repo_id: repoId,
+    repo_full_name: repo.full_name,
+    ran_at: `${date}T0${9 + i}:12:00`,
+    scan_date: date,
+    verdict: i === marker.count - 1 ? marker.worst_verdict : "PASS",
+    check_name: "license_policy",
+    banned_count: marker.worst_verdict === "BLOCK" ? 1 : 0,
+    review_count: marker.worst_verdict === "REVIEW" ? 1 : 0,
+    commit_sha: "a1b2c3d4e5f6",
+    branch: "main",
+    ci_run_url: `https://github.com/${repo.full_name}/actions/runs/${1000000 + repoId * 10 + i}`,
+    tool_version: "0.1.0",
+  }));
+}

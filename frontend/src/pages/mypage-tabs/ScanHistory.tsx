@@ -1,9 +1,60 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import styled from "styled-components";
-import { getCalendar, getSnapshotDetail, getSnapshots } from "../../services/mypage";
-import { CalendarMonthDto, ScanSnapshotDetailDto, ScanSnapshotDto, Verdict } from "../../types/mypage";
+import { Verdict } from "../../types/mypage";
 import MonthCalendar from "../../components/mypage/MonthCalendar";
-import { LoadingSkeleton } from "../../components/common/LoadingSkeleton";
+import { DEMO_REPOS, demoCalendarFor, demoSnapshotsFor } from "./demoData";
+
+const PickerSection = styled.div`
+  margin-bottom: 1.5rem;
+`;
+
+const PickerLabel = styled.div`
+  font-size: 0.85rem;
+  color: ${({ theme }) => theme.colors.textSecondary};
+  margin-bottom: 0.5rem;
+`;
+
+// 카드 3개 높이 정도에서 스크롤 시작 — 레포가 늘어나도 레이아웃이 안 무너지게
+const RepoList = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+`;
+
+const RepoCard = styled.button<{ $active: boolean }>`
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-radius: 14px;
+  border: 2px solid ${({ $active, theme }) => ($active ? theme.colors.primary : theme.colors.border)};
+  background: ${({ $active, theme }) => ($active ? theme.colors.primaryLight : theme.colors.surface)};
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.1s, border-color 0.15s;
+  &:hover { transform: translateY(-1px); border-color: ${({ theme }) => theme.colors.primary}; }
+`;
+
+const RepoIcon = styled.span`
+  font-size: 1.4rem;
+`;
+
+const RepoName = styled.span`
+  flex: 1;
+  font-weight: 600;
+  font-size: 0.92rem;
+`;
+
+const VerdictDot = styled.span<{ $verdict: Verdict }>`
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: ${({ $verdict, theme }) =>
+    $verdict === "PASS" ? theme.colors.success : $verdict === "REVIEW" ? theme.colors.medium : theme.colors.error};
+`;
 
 const Layout = styled.div`
   display: grid;
@@ -80,85 +131,79 @@ function today() {
 }
 
 export default function ScanHistory() {
+  const [selectedRepoId, setSelectedRepoId] = useState<number>(DEMO_REPOS[0].id);
   const [{ year, month }, setYearMonth] = useState(today());
-  const [calendar, setCalendar] = useState<CalendarMonthDto>({});
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const [snapshots, setSnapshots] = useState<ScanSnapshotDto[] | null>(null);
-  const [detailId, setDetailId] = useState<number | null>(null);
-  const [detail, setDetail] = useState<ScanSnapshotDetailDto | null>(null);
+  const [openSnapshotId, setOpenSnapshotId] = useState<number | null>(null);
 
-  useEffect(() => {
-    const monthStr = `${year}-${String(month).padStart(2, "0")}`;
-    getCalendar(monthStr)
-      .then(setCalendar)
-      .catch(() => setCalendar({}));
+  const calendar = demoCalendarFor(selectedRepoId, year, month);
+  const snapshots = selectedDate ? demoSnapshotsFor(selectedRepoId, selectedDate) : null;
+
+  const selectRepo = (repoId: number) => {
+    setSelectedRepoId(repoId);
     setSelectedDate(null);
-    setSnapshots(null);
-  }, [year, month]);
-
-  useEffect(() => {
-    if (!selectedDate) return;
-    setSnapshots(null);
-    getSnapshots({ start: selectedDate, end: selectedDate })
-      .then(setSnapshots)
-      .catch(() => setSnapshots([]));
-  }, [selectedDate]);
-
-  const openDetail = async (id: number) => {
-    if (detailId === id) {
-      setDetailId(null);
-      return;
-    }
-    setDetailId(id);
-    const d = await getSnapshotDetail(id);
-    setDetail(d);
   };
 
   const changeMonth = (delta: number) => {
     const d = new Date(year, month - 1 + delta, 1);
     setYearMonth({ year: d.getFullYear(), month: d.getMonth() + 1 });
+    setSelectedDate(null);
   };
 
   return (
-    <Layout>
-      <CalendarCard>
-        <MonthNav>
-          <NavBtn onClick={() => changeMonth(-1)}>{"‹"}</NavBtn>
-          <span>{year}년 {month}월</span>
-          <NavBtn onClick={() => changeMonth(1)}>{"›"}</NavBtn>
-        </MonthNav>
-        <MonthCalendar year={year} month={month} markers={calendar} selectedDate={selectedDate} onSelectDate={setSelectedDate} />
-      </CalendarCard>
+    <div>
+      <PickerSection>
+        <PickerLabel>연결된 레포 ({DEMO_REPOS.length}개) — 하나를 선택하세요</PickerLabel>
+        <RepoList>
+          {DEMO_REPOS.map((repo) => (
+            <RepoCard key={repo.id} $active={selectedRepoId === repo.id} onClick={() => selectRepo(repo.id)}>
+              <RepoIcon>{repo.icon}</RepoIcon>
+              <RepoName>{repo.full_name}</RepoName>
+              <VerdictDot $verdict={repo.last_verdict} />
+            </RepoCard>
+          ))}
+        </RepoList>
+      </PickerSection>
 
-      <div>
-        {!selectedDate && <p>날짜를 선택하면 그날의 스캔 기록을 볼 수 있습니다.</p>}
-        {selectedDate && snapshots === null && <LoadingSkeleton lines={4} />}
-        {selectedDate && snapshots?.length === 0 && <p>{selectedDate}에는 기록이 없습니다.</p>}
-        {snapshots?.map((snap) => (
-          <SnapshotCard key={snap.id} onClick={() => openDetail(snap.id)}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <strong>{snap.repo_full_name}</strong>
-              <VerdictBadge $verdict={snap.verdict}>{snap.verdict}</VerdictBadge>
-            </div>
-            <Meta>
-              {new Date(snap.ran_at).toLocaleString("ko-KR")} · {snap.check_name}
-              {snap.branch && ` · ${snap.branch}`}
-              {snap.commit_sha && ` · ${snap.commit_sha.slice(0, 7)}`}
-              {" · "}금지 {snap.banned_count}건, 검토 {snap.review_count}건
-            </Meta>
-            {snap.ci_run_url && (
+      <Layout>
+        <CalendarCard>
+          <MonthNav>
+            <NavBtn onClick={() => changeMonth(-1)}>{"‹"}</NavBtn>
+            <span>{year}년 {month}월</span>
+            <NavBtn onClick={() => changeMonth(1)}>{"›"}</NavBtn>
+          </MonthNav>
+          <MonthCalendar year={year} month={month} markers={calendar} selectedDate={selectedDate} onSelectDate={setSelectedDate} />
+        </CalendarCard>
+
+        <div>
+          {!selectedDate && <p>날짜를 선택하면 그날의 스캔 기록을 볼 수 있습니다.</p>}
+          {selectedDate && snapshots?.length === 0 && <p>{selectedDate}에는 기록이 없습니다.</p>}
+          {snapshots?.map((snap) => (
+            <SnapshotCard key={snap.id} onClick={() => setOpenSnapshotId(openSnapshotId === snap.id ? null : snap.id)}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <strong>{snap.repo_full_name}</strong>
+                <VerdictBadge $verdict={snap.verdict}>{snap.verdict}</VerdictBadge>
+              </div>
               <Meta>
-                <a href={snap.ci_run_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
-                  CI 실행 보기 →
-                </a>
+                {new Date(snap.ran_at).toLocaleString("ko-KR")} · {snap.check_name}
+                {snap.branch && ` · ${snap.branch}`}
+                {snap.commit_sha && ` · ${snap.commit_sha.slice(0, 7)}`}
+                {" · "}금지 {snap.banned_count}건, 검토 {snap.review_count}건
               </Meta>
-            )}
-            {detailId === snap.id && detail && (
-              <DetailBox>{JSON.stringify(detail.raw_result, null, 2)}</DetailBox>
-            )}
-          </SnapshotCard>
-        ))}
-      </div>
-    </Layout>
+              {snap.ci_run_url && (
+                <Meta>
+                  <a href={snap.ci_run_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+                    CI 실행 보기 →
+                  </a>
+                </Meta>
+              )}
+              {openSnapshotId === snap.id && (
+                <DetailBox>{JSON.stringify({ result: snap.verdict, note: "데모 데이터입니다" }, null, 2)}</DetailBox>
+              )}
+            </SnapshotCard>
+          ))}
+        </div>
+      </Layout>
+    </div>
   );
 }
