@@ -118,6 +118,40 @@ export interface AiInsights {
   security_overview?: SecurityOverview;
 }
 
+export interface LicensePolicyEntry {
+  license: string;
+  packages: string[];
+}
+
+export interface LicensePolicyVerdict {
+  result: "PASS" | "REVIEW" | "BLOCK";
+  banned: LicensePolicyEntry[];
+  review_required: LicensePolicyEntry[];
+  unassessed_license_packages: string[];
+}
+
+export interface LicenseConflict {
+  license_a: string;
+  license_b: string;
+  packages_a: string[];
+  packages_b: string[];
+  severity: string;
+  description: string;
+}
+
+export interface LicenseCheckResult {
+  status: "compatible" | "warning" | "conflict";
+  total_packages: number;
+  licenses_found: Record<string, number>;
+  unknown_license_packages: string[];
+  unknown_count: number;
+  categories: string[];
+  conflicts: LicenseConflict[];
+  recommendations: string[];
+  policy_verdict: LicensePolicyVerdict;
+  ai_analysis?: string;
+}
+
 export interface AnalysisData {
   repository: string;
   repository_url: string;

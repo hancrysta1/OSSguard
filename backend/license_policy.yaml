@@ -1,0 +1,25 @@
+# 오픈소스 반입 정책
+# license_checker.py가 SBOM 패키지의 라이선스를 이 정책과 대조해 PASS/REVIEW/BLOCK을 판정한다.
+# 새 라이선스를 추가하려면 아래 목록에 SPDX 식별자를 넣으면 된다 (예: "GPL-3.0-only").
+
+# 반입 금지 — 하나라도 해당하면 전체 판정이 BLOCK
+banned:
+  - AGPL-3.0-only
+  - AGPL-3.0-or-later
+  - SSPL-1.0
+
+# 반입 시 검토 필요 — banned가 없고 이것만 있으면 전체 판정이 REVIEW
+review_required:
+  - GPL-2.0-only
+  - GPL-2.0-or-later
+  - GPL-3.0-only
+  - GPL-3.0-or-later
+  - LGPL-2.1-only
+  - LGPL-2.1-or-later
+  - LGPL-3.0-only
+  - LGPL-3.0-or-later
+  - MPL-2.0
+  - EPL-2.0
+
+# 위 두 목록에 없는 라이선스(예: MIT, Apache-2.0)는 기본적으로 PASS.
+# 라이선스 정보가 비어있거나(NOASSERTION) 목록에 없는 미상 라이선스는 항상 REVIEW로 처리한다.

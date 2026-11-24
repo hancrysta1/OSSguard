@@ -14,6 +14,7 @@ import VulnerabilityAnalysis from "./tabs/VulnerabilityAnalysis";
 import PackageUpdate from "./tabs/PackageUpdate";
 import MalwareDetection from "./tabs/MalwareDetection";
 import AiInsights from "./tabs/AiInsights";
+import LicenseCompliance from "./tabs/LicenseCompliance";
 
 const Container = styled.div`
   max-width: 1200px;
@@ -125,6 +126,7 @@ const TABS = [
   { key: "update", label: "패키지 업데이트" },
   { key: "detection", label: "악성 코드 탐지" },
   { key: "ai", label: "AI Insights" },
+  { key: "license", label: "라이선스 컴플라이언스" },
 ];
 
 export default function AnalysisPage() {
@@ -216,6 +218,8 @@ export default function AnalysisPage() {
         return <MalwareDetection analysisData={data} />;
       case "ai":
         return <AiInsights repoUrl={repoUrl} analysisData={data} />;
+      case "license":
+        return <LicenseCompliance repoUrl={repoUrl} />;
       default:
         return <Overview repoUrl={repoUrl} analysisData={data} />;
     }

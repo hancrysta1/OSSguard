@@ -1,6 +1,8 @@
 """AI-powered license compatibility analysis for SBOM packages."""
 
 import json
+from functools import lru_cache
+import yaml
 from app.config import settings
 from app.utils.logging import get_logger
 
@@ -41,6 +43,55 @@ CONFLICT_RULES = [
         "GPL 버전이 서로 다른 라이선스는 호환되지 않을 수 있습니다",
     ),
 ]
+
+
+@lru_cache(maxsize=1)
+def _load_policy() -> dict:
+    """오픈소스 반입 정책(license_policy.yaml)을 로드한다. 파일이 없으면 전부 PASS로 완화."""
+    try:
+        with open(settings.LICENSE_POLICY_PATH, "r", encoding="utf-8") as f:
+            policy = yaml.safe_load(f) or {}
+    except FileNotFoundError:
+        log.warning("license_policy_not_found", path=settings.LICENSE_POLICY_PATH)
+        policy = {}
+    return {
+        "banned": set(policy.get("banned") or []),
+        "review_required": set(policy.get("review_required") or []),
+    }
+
+
+def apply_license_policy(license_map: dict, unknown_licenses: list) -> dict:
+    """라이선스 목록을 반입 정책과 대조해 PASS/REVIEW/BLOCK을 판정한다.
+
+    license_map: {정규화된 라이선스명 -> [패키지명, ...]}
+    unknown_licenses: 라이선스 정보가 비어있거나(NOASSERTION) 확인되지 않은 패키지명 목록
+    """
+    policy = _load_policy()
+
+    banned = [
+        {"license": lic, "packages": pkgs}
+        for lic, pkgs in license_map.items()
+        if lic in policy["banned"]
+    ]
+    review = [
+        {"license": lic, "packages": pkgs}
+        for lic, pkgs in license_map.items()
+        if lic in policy["review_required"]
+    ]
+
+    if banned:
+        result = "BLOCK"
+    elif review or unknown_licenses:
+        result = "REVIEW"
+    else:
+        result = "PASS"
+
+    return {
+        "result": result,
+        "banned": banned,
+        "review_required": review,
+        "unassessed_license_packages": unknown_licenses[:20],
+    }
 
 
 def analyze_license_compatibility(analysis_data: dict) -> dict:
@@ -94,6 +145,9 @@ def analyze_license_compatibility(analysis_data: dict) -> dict:
     # Build recommendations
     recommendations = _build_recommendations(license_map, unknown_licenses, conflicts, categories_found)
 
+    # 오픈소스 반입 정책(allow/review/block) 판정
+    policy_verdict = apply_license_policy(license_map, unknown_licenses)
+
     return {
         "status": status,
         "total_packages": len(packages),
@@ -103,6 +157,7 @@ def analyze_license_compatibility(analysis_data: dict) -> dict:
         "categories": sorted(categories_found),
         "conflicts": conflicts,
         "recommendations": recommendations,
+        "policy_verdict": policy_verdict,
     }
 
 

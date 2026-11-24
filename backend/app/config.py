@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     TRIVY_PATH: str = "trivy"
     YARA_RULES_DIR: str = str(Path(__file__).resolve().parent.parent / "yara_rules")
 
+    # 오픈소스 반입 정책 (라이선스 allow/review/block 목록)
+    LICENSE_POLICY_PATH: str = str(Path(__file__).resolve().parent.parent / "license_policy.yaml")
+
     # AI - Ollama
     OLLAMA_HOST: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "llama3"
