@@ -24,8 +24,6 @@ const DEMO_NOTIFICATIONS: DemoNotification[] = [
   { id: 2, repo: "pallets/flask", verdict: "REVIEW", licenses: ["GPL-3.0-only", "LGPL-2.1-only"], time: "3시간 전" },
 ];
 
-const VERDICT_RANK = { BLOCK: 1, REVIEW: 0 } as const;
-
 // "GPL-3.0-only 검토 필요" (1개) / "GPL-3.0-only 등 2개 검토 필요" (여러 개) — 몇 건인지 바로 보이게
 function formatMessage(n: DemoNotification): string {
   const verb = n.verdict === "BLOCK" ? "조치 필요" : "검토 필요";
@@ -87,17 +85,14 @@ const PanelHeader = styled.div`
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
 `;
 
-// 조치 필요(BLOCK)가 있으면 가장 위에 눈에 띄게 — 나머지는 심각도 순으로 아래에
-const CriticalBanner = styled.div`
-  padding: 0.6rem 0.9rem;
-  border-left: 3px solid ${({ theme }) => theme.colors.error};
-  background: ${({ theme }) => theme.colors.surfaceHover};
-  font-size: 0.8rem;
-`;
-
-const CriticalLabel = styled.span`
+// 요약 카운트 배너 대신, 분류(조치 필요/검토 필요)별로 섹션을 나눠서 보여준다 —
+// 어차피 아래 목록에 몇 건인지 다 보이는데 배너에 숫자를 또 보여주는 건 중복이었다.
+const SectionLabel = styled.div<{ $critical?: boolean }>`
+  padding: 0.4rem 0.9rem;
+  font-size: 0.72rem;
   font-weight: 700;
-  color: ${({ theme }) => theme.colors.error};
+  color: ${({ $critical, theme }) => ($critical ? theme.colors.error : theme.colors.medium)};
+  background: ${({ theme }) => theme.colors.surfaceHover};
 `;
 
 const Item = styled.div`
@@ -213,9 +208,8 @@ export default function NotificationBell() {
   };
 
   const totalCount = DEMO_NOTIFICATIONS.length + (inProgress ? 1 : 0);
-  // BLOCK(조치 필요)이 가장 위로 오도록 심각도 순 정렬
-  const sortedNotifications = [...DEMO_NOTIFICATIONS].sort((a, b) => VERDICT_RANK[b.verdict] - VERDICT_RANK[a.verdict]);
-  const blockItems = sortedNotifications.filter((n) => n.verdict === "BLOCK");
+  const blockItems = DEMO_NOTIFICATIONS.filter((n) => n.verdict === "BLOCK");
+  const reviewItems = DEMO_NOTIFICATIONS.filter((n) => n.verdict === "REVIEW");
 
   return (
     <Wrapper ref={ref}>
@@ -230,11 +224,6 @@ export default function NotificationBell() {
         <Panel>
           <PanelHeader>최근 스캔 알림</PanelHeader>
           {totalCount === 0 && <EmptyItem>새 알림이 없습니다</EmptyItem>}
-          {blockItems.length > 0 && (
-            <CriticalBanner>
-              <CriticalLabel>조치 필요</CriticalLabel> {blockItems.length}건 — 가장 먼저 확인하세요
-            </CriticalBanner>
-          )}
           {inProgress && (
             <Item onClick={goToInProgress}>
               <InProgressDot />
@@ -249,16 +238,36 @@ export default function NotificationBell() {
               </ItemText>
             </Item>
           )}
-          {sortedNotifications.map((n) => (
-            <Item key={n.id} onClick={() => goToDetail(n.repo)}>
-              <Dot $verdict={n.verdict} />
-              <ItemText>
-                <ItemRepo>{n.repo}</ItemRepo>
-                {formatMessage(n)}
-                <ItemTime>{n.time}</ItemTime>
-              </ItemText>
-            </Item>
-          ))}
+          {blockItems.length > 0 && (
+            <>
+              <SectionLabel $critical>조치 필요</SectionLabel>
+              {blockItems.map((n) => (
+                <Item key={n.id} onClick={() => goToDetail(n.repo)}>
+                  <Dot $verdict={n.verdict} />
+                  <ItemText>
+                    <ItemRepo>{n.repo}</ItemRepo>
+                    {formatMessage(n)}
+                    <ItemTime>{n.time}</ItemTime>
+                  </ItemText>
+                </Item>
+              ))}
+            </>
+          )}
+          {reviewItems.length > 0 && (
+            <>
+              <SectionLabel>검토 필요</SectionLabel>
+              {reviewItems.map((n) => (
+                <Item key={n.id} onClick={() => goToDetail(n.repo)}>
+                  <Dot $verdict={n.verdict} />
+                  <ItemText>
+                    <ItemRepo>{n.repo}</ItemRepo>
+                    {formatMessage(n)}
+                    <ItemTime>{n.time}</ItemTime>
+                  </ItemText>
+                </Item>
+              ))}
+            </>
+          )}
         </Panel>
       )}
     </Wrapper>
