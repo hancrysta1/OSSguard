@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from app.schemas.pypi_npm import PackageRequest
 from app.utils.redis_client import redis_client
 from app.utils.logging import get_logger
-from app.workers.tasks import install_package_task, package_analysis_task
+from app.workers.tasks import _package_cache_key, install_package_task, package_analysis_task
 
 log = get_logger(__name__)
 router = APIRouter(prefix="/pypi-npm", tags=["pypi-npm"])
@@ -149,8 +149,13 @@ async def pre_check_package(req: PackageRequest):
 
 @router.post("/reset_cache")
 async def reset_cache(req: PackageRequest):
-    cache_key = f"store_task:{req.package_name}"
-    if redis_client.exists(cache_key):
-        redis_client.delete(cache_key)
-        return {"message": f"Cache cleared: {cache_key}"}
-    return {"message": f"No cached data: {cache_key}"}
+    keys = [
+        f"store_task:{req.package_name}",
+        _package_cache_key(req.package_manager, req.package_name, req.package_version),
+    ]
+    cleared = [k for k in keys if redis_client.exists(k)]
+    for k in cleared:
+        redis_client.delete(k)
+    if cleared:
+        return {"message": f"Cache cleared: {', '.join(cleared)}"}
+    return {"message": "No cached data found"}

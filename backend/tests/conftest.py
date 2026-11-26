@@ -29,3 +29,9 @@ class FakeRedis:
 
     def expire(self, key, seconds):
         pass  # 인메모리 대체물이라 TTL은 신경 쓰지 않는다 — 테스트는 한 번 실행으로 끝난다
+
+    def exists(self, key):
+        return key in self._store
+
+    def publish(self, channel, message):
+        pass  # pub/sub 구독자가 없는 테스트 환경이라 발행만 흉내내고 끝낸다

@@ -1,3 +1,4 @@
+import hashlib
 import os
 import re
 import sys
@@ -12,6 +13,18 @@ from app.config import settings
 from app.utils.logging import get_logger
 
 log = get_logger(__name__)
+
+# 같은 (package_manager, name, version)을 중복 분석하지 않기 위한 캐시.
+# 패키지 자체(라이선스/소스 코드)는 그 버전으로 퍼블리시된 이후 바뀌지 않지만, 취약점은
+# 나중에 새로 공시될 수 있어서 영구 캐시는 위험하다 — 24시간 TTL로 "완전 무제한"과
+# "매번 재분석" 사이에서 타협.
+_PACKAGE_CACHE_TTL_SECONDS = 60 * 60 * 24
+
+
+def _package_cache_key(package_manager: str, package_name: str, package_version: str | None) -> str:
+    identity = f"{package_manager}:{package_name}:{package_version or 'unversioned'}"
+    digest = hashlib.sha256(identity.encode()).hexdigest()
+    return f"pkg_analysis:{digest}"
 
 
 def _get_redis():
@@ -297,9 +310,28 @@ def package_analysis_task(self, package_manager: str, package_name: str, package
     r = _get_redis()
     task_id = self.request.id
     r.set(f"task_status:{task_id}", "running")
+    cache_key = _package_cache_key(package_manager, package_name, package_version)
 
     try:
         start_time = time.time()
+
+        cached = r.get(cache_key)
+        if cached:
+            # 같은 패키지+버전을 이미 분석해본 적 있음 — 설치조차 다시 할 필요 없이 그대로 재사용.
+            r.set(f"store_task:{task_id}", cached)
+            r.set(f"store_task:{package_name}", cached)
+            r.set(f"task_status:{task_id}", "completed")
+            _publish_progress(task_id, "cache", "completed", 100, "이미 분석된 패키지 — 캐시 결과 재사용")
+            log.info("package_analysis_cache_hit", package=package_name, version=package_version)
+            return {
+                "success": True,
+                "message": "Analysis complete (cached)",
+                "package": package_name,
+                "elapsed_time": 0.0,
+                "cached": True,
+                "result": json.loads(cached),
+            }
+
         package_folder = f"{package_name}-{package_version}" if package_version else package_name
         package_path = os.path.join(os.getcwd(), package_folder)
 
@@ -334,8 +366,10 @@ def package_analysis_task(self, package_manager: str, package_name: str, package
         }
 
         # Store with BOTH task_id and package_name keys
-        r.set(f"store_task:{task_id}", json.dumps(analysis_result))
-        r.set(f"store_task:{package_name}", json.dumps(analysis_result))
+        serialized = json.dumps(analysis_result)
+        r.set(f"store_task:{task_id}", serialized)
+        r.set(f"store_task:{package_name}", serialized)
+        r.set(cache_key, serialized, ex=_PACKAGE_CACHE_TTL_SECONDS)
         r.set(f"task_status:{task_id}", "completed")
         _publish_progress(task_id, "done", "completed", 100, "Analysis complete")
 
