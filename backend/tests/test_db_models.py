@@ -10,7 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.exc import IntegrityError
 
 from app.db.database import Base
-from app.db.models import ConnectedRepo, ScanSnapshot, User
+from app.db.models import ConnectedRepo, GitHubAccountLink, ScanSnapshot, User
 from datetime import date, datetime
 
 
@@ -25,7 +25,7 @@ def db_session(tmp_path):
 
 
 def test_user_repo_unique_constraint(db_session):
-    user = User(github_id=1, github_login="alice")
+    user = User(email="alice@example.com", password_hash="h")
     db_session.add(user)
     db_session.commit()
 
@@ -38,7 +38,7 @@ def test_user_repo_unique_constraint(db_session):
 
 
 def test_cascade_delete_removes_snapshots(db_session):
-    user = User(github_id=2, github_login="bob")
+    user = User(email="bob@example.com", password_hash="h")
     db_session.add(user)
     db_session.commit()
 
@@ -64,9 +64,23 @@ def test_cascade_delete_removes_snapshots(db_session):
 
 
 def test_insert_and_query_roundtrip(db_session):
-    user = User(github_id=3, github_login="carol")
+    user = User(email="carol@example.com", password_hash="h")
     db_session.add(user)
     db_session.commit()
 
-    fetched = db_session.query(User).filter_by(github_id=3).one()
-    assert fetched.github_login == "carol"
+    fetched = db_session.query(User).filter_by(email="carol@example.com").one()
+    assert fetched.email == "carol@example.com"
+
+
+def test_cascade_delete_removes_github_links(db_session):
+    user = User(email="dave@example.com", password_hash="h")
+    db_session.add(user)
+    db_session.commit()
+
+    db_session.add(GitHubAccountLink(user_id=user.id, github_id=42, github_login="dave-gh"))
+    db_session.commit()
+    assert db_session.query(GitHubAccountLink).filter_by(user_id=user.id).count() == 1
+
+    db_session.delete(user)
+    db_session.commit()
+    assert db_session.query(GitHubAccountLink).filter_by(user_id=user.id).count() == 0

@@ -33,7 +33,7 @@ def seeded_client(tmp_path):
     app.dependency_overrides[get_db] = override_get_db
 
     session = TestSession()
-    user = User(github_id=7, github_login="demo")
+    user = User(email="demo7@example.com", password_hash="h")
     session.add(user)
     session.commit()
 

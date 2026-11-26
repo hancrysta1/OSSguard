@@ -27,7 +27,7 @@ def client(tmp_path):
     app.dependency_overrides[get_db] = override_get_db
 
     session = TestSession()
-    user = User(github_id=1, github_login="demo")
+    user = User(email="demo1@example.com", password_hash="h")
     session.add(user)
     session.commit()
     token = create_access_token(user.id)
@@ -71,7 +71,7 @@ def test_cannot_delete_another_users_repo(client):
 
     # 로그인은 유효하지만(진짜 두 번째 유저) 이 레포의 소유자가 아닌 경우 — 404
     db = client.session_factory()
-    other_user = User(github_id=2, github_login="stranger")
+    other_user = User(email="stranger2@example.com", password_hash="h")
     db.add(other_user)
     db.commit()
     other_token = create_access_token(other_user.id)

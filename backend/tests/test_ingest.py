@@ -34,7 +34,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr("app.utils.rate_limit.redis_client", FakeRedis())
 
     session = TestSession()
-    user = User(github_id=42, github_login="demo")
+    user = User(email="demo42@example.com", password_hash="h")
     session.add(user)
     session.commit()
 

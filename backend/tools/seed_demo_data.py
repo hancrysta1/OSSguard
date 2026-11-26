@@ -24,9 +24,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.db.database import SessionLocal, init_db  # noqa: E402
 from app.db.models import ConnectedRepo, ScanSnapshot, User  # noqa: E402
-from app.utils.auth import create_access_token, generate_ci_token, hash_ci_token  # noqa: E402
+from app.utils.auth import create_access_token, generate_ci_token, hash_ci_token, hash_password  # noqa: E402
 
 VERDICTS = ["PASS", "PASS", "PASS", "REVIEW", "REVIEW", "BLOCK"]  # PASS가 가장 흔하게
+DEMO_EMAIL = "demo@ossguard.local"
 
 
 def main() -> int:
@@ -34,9 +35,9 @@ def main() -> int:
     db = SessionLocal()
 
     try:
-        user = db.query(User).filter(User.github_id == 999999).first()
+        user = db.query(User).filter(User.email == DEMO_EMAIL).first()
         if not user:
-            user = User(github_id=999999, github_login="demo-user", avatar_url="")
+            user = User(email=DEMO_EMAIL, password_hash=hash_password("demo-password-not-real"))
             db.add(user)
             db.commit()
             db.refresh(user)
@@ -92,7 +93,7 @@ def main() -> int:
             db.commit()
 
         token = create_access_token(user.id)
-        print(f"User: {user.github_login} (id={user.id})")
+        print(f"User: {user.email} (id={user.id})")
         print(f"Repo: {repo.full_name} (id={repo.id})")
         print()
         print("JWT:")
@@ -101,7 +102,8 @@ def main() -> int:
         print("브라우저 devtools 콘솔에 붙여넣기:")
         print(
             "localStorage.setItem('ossguard-auth', JSON.stringify({token: '%s', "
-            "user: {id: %d, github_login: '%s', avatar_url: ''}}))" % (token, user.id, user.github_login)
+            "user: {id: %d, email: '%s', totp_enabled: false, github_link: null}}))"
+            % (token, user.id, user.email)
         )
         return 0
     finally:

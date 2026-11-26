@@ -2,7 +2,9 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta
 
+import bcrypt
 import jwt
+import pyotp
 from fastapi import Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
@@ -11,21 +13,49 @@ from app.db.database import get_db
 from app.db.models import ConnectedRepo, User
 
 ALGORITHM = "HS256"
+_PENDING_TOTP_EXPIRE_MINUTES = 5
 
 
 def create_access_token(user_id: int) -> str:
     payload = {
         "sub": str(user_id),
+        "typ": "session",
         "exp": datetime.utcnow() + timedelta(minutes=settings.JWT_EXPIRE_MINUTES),
     }
     return jwt.encode(payload, settings.JWT_SECRET, algorithm=ALGORITHM)
 
 
-def decode_access_token(token: str) -> dict | None:
+def create_pending_totp_token(user_id: int) -> str:
+    """비밀번호는 맞았지만 TOTP 코드를 아직 확인하지 않은 상태의 단발성 토큰.
+    typ이 "session"과 달라서 get_current_user()로는 절대 통과하지 못한다 —
+    이 토큰이 유출돼도 세션 토큰으로는 못 써먹는다."""
+    payload = {
+        "sub": str(user_id),
+        "typ": "pending_totp",
+        "exp": datetime.utcnow() + timedelta(minutes=_PENDING_TOTP_EXPIRE_MINUTES),
+    }
+    return jwt.encode(payload, settings.JWT_SECRET, algorithm=ALGORITHM)
+
+
+def _decode_token(token: str) -> dict | None:
     try:
         return jwt.decode(token, settings.JWT_SECRET, algorithms=[ALGORITHM])
     except jwt.PyJWTError:
         return None
+
+
+def decode_access_token(token: str) -> dict | None:
+    payload = _decode_token(token)
+    if payload and payload.get("typ") == "session":
+        return payload
+    return None
+
+
+def decode_pending_totp_token(token: str) -> int | None:
+    payload = _decode_token(token)
+    if not payload or payload.get("typ") != "pending_totp":
+        return None
+    return int(payload["sub"])
 
 
 def _strip_bearer(authorization: str) -> str:
@@ -44,6 +74,30 @@ def get_current_user(authorization: str = Header(default=""), db: Session = Depe
     if not user:
         raise HTTPException(status_code=401, detail="사용자를 찾을 수 없습니다")
     return user
+
+
+def hash_password(raw_password: str) -> str:
+    return bcrypt.hashpw(raw_password.encode(), bcrypt.gensalt()).decode()
+
+
+def verify_password(raw_password: str, password_hash: str) -> bool:
+    try:
+        return bcrypt.checkpw(raw_password.encode(), password_hash.encode())
+    except ValueError:
+        return False
+
+
+def generate_totp_secret() -> str:
+    return pyotp.random_base32()
+
+
+def totp_provisioning_uri(secret: str, email: str) -> str:
+    return pyotp.totp.TOTP(secret).provisioning_uri(name=email, issuer_name="OSSGuard")
+
+
+def verify_totp_code(secret: str, code: str) -> bool:
+    # valid_window=1 -> 앞뒤 30초까지 허용 (기기 시계가 살짝 틀려도 로그인 막히지 않게)
+    return pyotp.totp.TOTP(secret).verify(code, valid_window=1)
 
 
 def generate_ci_token() -> str:

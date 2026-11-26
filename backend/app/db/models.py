@@ -1,19 +1,49 @@
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, DateTime, Date, ForeignKey, Text, UniqueConstraint, Index
+from sqlalchemy import Column, Integer, String, DateTime, Date, ForeignKey, Text, UniqueConstraint, Index, Boolean
 from sqlalchemy.orm import relationship
 from app.db.database import Base
 
 
 class User(Base):
+    """OSSGuard 자체 계정 — 로그인은 이메일+비밀번호(+TOTP)로 한다.
+    GitHub는 로그인 수단이 아니라 CI/CD 연동을 위해 별도로 연결하는 대상이다
+    (GitHubAccountLink 참고) — "신원 증명"과 "권한 위임"을 분리한다."""
+
     __tablename__ = "users"
 
     id = Column(Integer, primary_key=True)
-    github_id = Column(Integer, unique=True, nullable=False, index=True)
-    github_login = Column(String, nullable=False)
-    avatar_url = Column(String)
+    email = Column(String, unique=True, nullable=False, index=True)
+    password_hash = Column(String, nullable=False)
+    # TOTP는 2단계: setup()이 totp_secret을 "미확정" 상태로 채우고, verify()가 맞는 코드를
+    # 확인해야 totp_enabled=True가 된다 — 확인 없이 바로 켜지면 QR을 잘못 스캔해도
+    # 모른 채로 2FA가 걸려 로그인이 막힐 수 있다.
+    totp_secret = Column(String, nullable=True)
+    totp_enabled = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     repos = relationship("ConnectedRepo", back_populates="owner", cascade="all, delete-orphan")
+    github_links = relationship("GitHubAccountLink", back_populates="user", cascade="all, delete-orphan")
+
+
+class GitHubAccountLink(Base):
+    """사용자가 CI/CD 연동을 위해 연결한 GitHub 계정. 로그인과 무관하다 —
+    OSSGuard 계정으로 로그인한 상태에서만 연결/해제할 수 있다.
+    revoked_at은 소프트 삭제(ConnectedRepo와 같은 패턴) — 연결 해제 후 다시 연결한 이력을
+    남긴다. "활성 연결"은 user_id 기준으로 revoked_at IS NULL인 것 하나뿐이어야 하지만,
+    이건 애플리케이션 코드에서 보장한다(새 연결 전에 기존 활성 연결을 먼저 해제).
+    GitHub access token 자체는 저장하지 않는다 — /user 조회 1회에만 쓰고 버린다."""
+
+    __tablename__ = "github_account_links"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    github_id = Column(Integer, nullable=False, index=True)
+    github_login = Column(String, nullable=False)
+    avatar_url = Column(String)
+    connected_at = Column(DateTime, default=datetime.utcnow)
+    revoked_at = Column(DateTime, nullable=True)
+
+    user = relationship("User", back_populates="github_links")
 
 
 class ConnectedRepo(Base):
