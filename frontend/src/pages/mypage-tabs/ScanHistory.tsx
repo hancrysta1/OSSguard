@@ -3,6 +3,7 @@ import styled from "styled-components";
 import { Verdict } from "../../types/mypage";
 import MonthCalendar from "../../components/mypage/MonthCalendar";
 import { DEMO_REPOS, demoAggregateCalendarFor, demoAggregateSnapshotsFor, demoCalendarFor, demoSnapshotsFor } from "./demoData";
+import { githubAvatarUrl } from "../../utils/github";
 
 const SubTabBar = styled.div`
   display: flex;
@@ -55,8 +56,11 @@ const RepoCard = styled.button<{ $active: boolean }>`
   &:hover { transform: translateY(-1px); border-color: ${({ theme }) => theme.colors.primary}; }
 `;
 
-const RepoIcon = styled.span`
-  font-size: 1.4rem;
+const RepoIcon = styled.img`
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  flex-shrink: 0;
 `;
 
 const RepoName = styled.span`
@@ -156,15 +160,21 @@ function today() {
 
 export default function ScanHistory() {
   const [subTab, setSubTab] = useState<SubTab>("explore");
-  const [selectedRepoId, setSelectedRepoId] = useState<number>(DEMO_REPOS[0].id);
+  // "Repo 연결(CI/CD)" 탭은 레포를 직접 고르기 전까진 어떤 레포의 달력인지가 없으니
+  // null로 시작 — 고르기 전에 1번 레포 달력이 먼저 보이면 "선택했다"는 느낌이 안 산다.
+  const [selectedRepoId, setSelectedRepoId] = useState<number | null>(null);
   const [{ year, month }, setYearMonth] = useState(today());
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [openSnapshotId, setOpenSnapshotId] = useState<number | null>(null);
 
-  const calendar =
-    subTab === "connected" ? demoCalendarFor(selectedRepoId, year, month) : demoAggregateCalendarFor(year, month);
+  const showCalendar = subTab === "explore" || selectedRepoId !== null;
+  const calendar = showCalendar
+    ? subTab === "connected" && selectedRepoId !== null
+      ? demoCalendarFor(selectedRepoId, year, month)
+      : demoAggregateCalendarFor(year, month)
+    : {};
   const snapshots = selectedDate
-    ? subTab === "connected"
+    ? subTab === "connected" && selectedRepoId !== null
       ? demoSnapshotsFor(selectedRepoId, selectedDate)
       : demoAggregateSnapshotsFor(selectedDate)
     : null;
@@ -201,15 +211,17 @@ export default function ScanHistory() {
           <RepoList>
             {DEMO_REPOS.map((repo) => (
               <RepoCard key={repo.id} $active={selectedRepoId === repo.id} onClick={() => selectRepo(repo.id)}>
-                <RepoIcon>{repo.icon}</RepoIcon>
+                <RepoIcon src={githubAvatarUrl(repo.full_name)} alt="" />
                 <RepoName>{repo.full_name}</RepoName>
                 <VerdictDot $verdict={repo.last_verdict} />
               </RepoCard>
             ))}
           </RepoList>
+          {selectedRepoId === null && <p>레포를 선택하면 달력이 표시됩니다.</p>}
         </PickerSection>
       )}
 
+      {showCalendar && (
       <Layout>
         <CalendarCard>
           <MonthNav>
@@ -249,6 +261,7 @@ export default function ScanHistory() {
           ))}
         </div>
       </Layout>
+      )}
     </div>
   );
 }

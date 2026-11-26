@@ -5,16 +5,18 @@ import { CalendarMonthDto, ScanSnapshotDto, Verdict } from "../../types/mypage";
 export interface DemoRepo {
   id: number;
   full_name: string;
-  icon: string;
   last_verdict: Verdict;
 }
 
+// 아이콘은 임의로 정하지 않고 full_name의 owner로 실제 GitHub 프로필 이미지를 가져와 쓴다
+// (components/mypage-tabs/ScanHistory.tsx의 githubAvatarUrl() 참고) — 그래서 여기 full_name도
+// 존재하지 않는 "demo-org/*"가 아니라 실제로 있는 레포로 채운다.
 export const DEMO_REPOS: DemoRepo[] = [
-  { id: 1, full_name: "demo-org/payment-service", icon: "\u{1F4B3}", last_verdict: "PASS" },
-  { id: 2, full_name: "demo-org/user-api", icon: "\u{1F510}", last_verdict: "BLOCK" },
-  { id: 3, full_name: "demo-org/web-frontend", icon: "\u{1F5A5}️", last_verdict: "REVIEW" },
-  { id: 4, full_name: "demo-org/data-pipeline", icon: "\u{1F4CA}", last_verdict: "PASS" },
-  { id: 5, full_name: "demo-org/mobile-app", icon: "\u{1F4F1}", last_verdict: "PASS" },
+  { id: 1, full_name: "pallets/flask", last_verdict: "PASS" },
+  { id: 2, full_name: "expressjs/express", last_verdict: "BLOCK" },
+  { id: 3, full_name: "facebook/react", last_verdict: "REVIEW" },
+  { id: 4, full_name: "microsoft/vscode", last_verdict: "PASS" },
+  { id: 5, full_name: "vercel/next.js", last_verdict: "PASS" },
 ];
 
 const VERDICT_CYCLE: Verdict[] = ["PASS", "PASS", "PASS", "REVIEW", "BLOCK"];
