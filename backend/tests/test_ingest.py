@@ -5,6 +5,8 @@
 그대로 써서 CI 토큰 인증 경로를 검증한다.
 """
 
+from datetime import datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -115,6 +117,37 @@ def test_ingest_snapshot_rejects_invalid_token(client):
 def test_ingest_snapshot_rejects_missing_auth_header(client):
     resp = client.post("/ingest/snapshot", json={"verdict": "PASS", "result": {}})
     assert resp.status_code == 401
+
+
+def test_ingest_snapshot_rejects_expired_token(client):
+    session = client.test_session_factory()
+    repo = session.get(ConnectedRepo, client.repo_id)
+    repo.expires_at = datetime.utcnow() - timedelta(days=1)
+    session.commit()
+    session.close()
+
+    resp = client.post(
+        "/ingest/snapshot",
+        headers={"Authorization": f"Bearer {client.ci_token}"},
+        json={"verdict": "PASS", "result": {}},
+    )
+    assert resp.status_code == 401
+    assert "만료" in resp.json()["detail"]
+
+
+def test_ingest_snapshot_accepts_token_without_expiry(client):
+    # expires_at이 None이면 영원히 유효해야 한다 (기존 발급분 등 하위호환).
+    session = client.test_session_factory()
+    repo = session.get(ConnectedRepo, client.repo_id)
+    assert repo.expires_at is None
+    session.close()
+
+    resp = client.post(
+        "/ingest/snapshot",
+        headers={"Authorization": f"Bearer {client.ci_token}"},
+        json={"verdict": "PASS", "result": {}},
+    )
+    assert resp.status_code == 200
 
 
 def test_ingest_snapshot_rate_limited_after_threshold(client):

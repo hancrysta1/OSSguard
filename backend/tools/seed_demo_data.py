@@ -54,6 +54,7 @@ def main() -> int:
                 full_name="demo-org/demo-repo",
                 token_hash=hash_ci_token(raw_token),
                 token_prefix=raw_token[:9],
+                expires_at=datetime.utcnow() + timedelta(days=90),
             )
             db.add(repo)
             db.commit()

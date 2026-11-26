@@ -91,11 +91,31 @@ const TokenBanner = styled.div`
 
 const VERDICT_LABEL: Record<Verdict, string> = { PASS: "PASS", REVIEW: "REVIEW", BLOCK: "BLOCK" };
 
+const WarnText = styled.span`
+  color: ${({ theme }) => theme.colors.error};
+  font-weight: 600;
+`;
+
+// 만료 7일 전부터 눈에 띄게 — 그 전엔 그냥 날짜만 보여준다
+const EXPIRY_WARNING_DAYS = 7;
+
+function expiryNode(expiresAt: string | null) {
+  if (!expiresAt) return null;
+  const date = new Date(expiresAt);
+  const daysLeft = Math.ceil((date.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+  const formatted = date.toLocaleDateString("ko-KR");
+
+  if (daysLeft < 0) return <WarnText> · 토큰 만료됨 ({formatted}) — 재발급하세요</WarnText>;
+  if (daysLeft <= EXPIRY_WARNING_DAYS) return <WarnText> · {daysLeft}일 후 토큰 만료 ({formatted})</WarnText>;
+  return <> · 토큰 만료: {formatted}</>;
+}
+
 export default function ConnectedRepos() {
   const [repos, setRepos] = useState<ConnectedRepoDto[] | null>(null);
   const [fullName, setFullName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [newToken, setNewToken] = useState<string | null>(null);
+  const [newTokenExpiresAt, setNewTokenExpiresAt] = useState<string | null>(null);
   const [githubLink, setGithubLink] = useState<GithubLinkDto | null | undefined>(undefined);
 
   const fetchRepos = async () => {
@@ -118,6 +138,7 @@ export default function ConnectedRepos() {
     try {
       const result = await connectRepo(fullName.trim());
       setNewToken(result.ci_token);
+      setNewTokenExpiresAt(result.expires_at);
       setFullName("");
       toast.success(`${result.full_name} 연결됨`);
       await fetchRepos();
@@ -129,7 +150,9 @@ export default function ConnectedRepos() {
   const handleRotate = async (repoId: number) => {
     const result = await rotateToken(repoId);
     setNewToken(result.ci_token);
+    setNewTokenExpiresAt(result.expires_at);
     toast.success("토큰이 재발급되었습니다");
+    await fetchRepos();
   };
 
   const handleDisconnect = async (repoId: number) => {
@@ -151,6 +174,11 @@ export default function ConnectedRepos() {
             <TokenBanner>
               <strong>CI 토큰 (지금만 보입니다, 복사해두세요):</strong>
               <div style={{ marginTop: "0.5rem" }}>{newToken}</div>
+              {newTokenExpiresAt && (
+                <Meta style={{ marginTop: "0.5rem" }}>
+                  만료일: {new Date(newTokenExpiresAt).toLocaleDateString("ko-KR")} — 그 전에 재발급하세요
+                </Meta>
+              )}
             </TokenBanner>
           )}
 
@@ -177,6 +205,7 @@ export default function ConnectedRepos() {
                       <Meta>
                         토큰 {repo.token_prefix}...
                         {repo.revoked_at && " · 연결 해제됨"}
+                        {!repo.revoked_at && expiryNode(repo.expires_at)}
                         {repo.last_scan_at && !repo.revoked_at && (
                           <> · 마지막 스캔: {new Date(repo.last_scan_at).toLocaleString("ko-KR")} ({VERDICT_LABEL[repo.last_verdict!]})</>
                         )}

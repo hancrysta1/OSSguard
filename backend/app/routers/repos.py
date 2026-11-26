@@ -1,8 +1,9 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.db.database import get_db
 from app.db.models import ConnectedRepo, ScanSnapshot, User
 from app.schemas.repos import RepoConnectIn, RepoOut, RepoTokenOut
@@ -11,6 +12,10 @@ from app.utils.logging import get_logger
 
 log = get_logger(__name__)
 router = APIRouter(prefix="/repos", tags=["repos"])
+
+
+def _new_expiry() -> datetime:
+    return datetime.utcnow() + timedelta(days=settings.CI_TOKEN_EXPIRE_DAYS)
 
 
 def _get_owned_repo(repo_id: int, user: User, db: Session) -> ConnectedRepo:
@@ -39,6 +44,7 @@ async def list_repos(user: User = Depends(get_current_user), db: Session = Depen
                 token_prefix=repo.token_prefix,
                 created_at=repo.created_at,
                 revoked_at=repo.revoked_at,
+                expires_at=repo.expires_at,
                 last_scan_at=last.ran_at if last else None,
                 last_verdict=last.verdict if last else None,
             )
@@ -61,18 +67,20 @@ async def connect_repo(
         raise HTTPException(status_code=409, detail="이미 연결된 레포입니다")
 
     raw_token = generate_ci_token()
+    expires_at = _new_expiry()
     repo = ConnectedRepo(
         user_id=user.id,
         full_name=body.full_name,
         token_hash=hash_ci_token(raw_token),
         token_prefix=raw_token[:9],  # "ossg_xxxx"
+        expires_at=expires_at,
     )
     db.add(repo)
     db.commit()
     db.refresh(repo)
 
     log.info("repo_connected", user_id=user.id, full_name=body.full_name)
-    return RepoTokenOut(id=repo.id, full_name=repo.full_name, ci_token=raw_token)
+    return RepoTokenOut(id=repo.id, full_name=repo.full_name, ci_token=raw_token, expires_at=expires_at)
 
 
 @router.post("/{repo_id}/rotate-token", response_model=RepoTokenOut)
@@ -84,12 +92,14 @@ async def rotate_token(
     repo = _get_owned_repo(repo_id, user, db)
 
     raw_token = generate_ci_token()
+    expires_at = _new_expiry()
     repo.token_hash = hash_ci_token(raw_token)
     repo.token_prefix = raw_token[:9]
+    repo.expires_at = expires_at
     db.commit()
 
     log.info("repo_token_rotated", repo_id=repo.id)
-    return RepoTokenOut(id=repo.id, full_name=repo.full_name, ci_token=raw_token)
+    return RepoTokenOut(id=repo.id, full_name=repo.full_name, ci_token=raw_token, expires_at=expires_at)
 
 
 @router.delete("/{repo_id}", status_code=204)

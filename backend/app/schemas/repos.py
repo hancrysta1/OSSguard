@@ -13,6 +13,7 @@ class RepoOut(BaseModel):
     token_prefix: str
     created_at: datetime
     revoked_at: datetime | None
+    expires_at: datetime | None
     last_scan_at: datetime | None = None
     last_verdict: str | None = None
 
@@ -21,3 +22,4 @@ class RepoTokenOut(BaseModel):
     id: int
     full_name: str
     ci_token: str  # 평문 — 이 응답에서만 노출되고 저장되지 않는다
+    expires_at: datetime | None

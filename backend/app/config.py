@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     JWT_SECRET: str = "dev-secret-change-me"
     JWT_EXPIRE_MINUTES: int = 60 * 24 * 7
 
+    # CI 토큰(ConnectedRepo) 만료 — 발급/재발급 시점부터 이 기간이 지나면 /ingest/snapshot이
+    # 거부한다. 탈취된 토큰이 영원히 유효하지 않도록 하는 것. 90일은 흔한 API 키 로테이션
+    # 주기(분기 단위 보안 점검과 맞물림)를 따른 것 — 토큰 재발급은 언제든 가능하니 CI가
+    # 멈추기 전에 알아서 갱신하면 된다.
+    CI_TOKEN_EXPIRE_DAYS: int = 90
+
     # GitHub OAuth (identity-only, scope 없음 — license_checker.py의 반입 정책과는 무관)
     GITHUB_CLIENT_ID: str = ""
     GITHUB_CLIENT_SECRET: str = ""

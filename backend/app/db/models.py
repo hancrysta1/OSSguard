@@ -58,6 +58,9 @@ class ConnectedRepo(Base):
     token_prefix = Column(String, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     revoked_at = Column(DateTime, nullable=True)
+    # 발급/재발급 시점 + CI_TOKEN_EXPIRE_DAYS. revoked_at과 별개 축이다 — revoked_at은
+    # 사람이 명시적으로 끊은 것, expires_at은 시간이 지나 자동으로 만료되는 것.
+    expires_at = Column(DateTime, nullable=True)
 
     owner = relationship("User", back_populates="repos")
     snapshots = relationship("ScanSnapshot", back_populates="repo", cascade="all, delete-orphan")

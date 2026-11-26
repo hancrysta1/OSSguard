@@ -120,4 +120,8 @@ def get_repo_by_ci_token(authorization: str = Header(default=""), db: Session = 
     )
     if not repo:
         raise HTTPException(status_code=401, detail="유효하지 않거나 해제된 CI 토큰입니다")
+    # 만료는 폐기(revoked_at)와 별개 사유라 메시지를 구분한다 — CI 로그에서 "재발급해야
+    # 한다"(만료)와 "완전히 끊겼다"(폐기)를 헷갈리지 않게.
+    if repo.expires_at and repo.expires_at < datetime.utcnow():
+        raise HTTPException(status_code=401, detail="만료된 CI 토큰입니다. 마이페이지에서 재발급하세요")
     return repo

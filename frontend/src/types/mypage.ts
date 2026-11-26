@@ -6,6 +6,7 @@ export interface ConnectedRepoDto {
   token_prefix: string;
   created_at: string;
   revoked_at: string | null;
+  expires_at: string | null;
   last_scan_at: string | null;
   last_verdict: Verdict | null;
 }
@@ -14,6 +15,7 @@ export interface RepoTokenDto {
   id: number;
   full_name: string;
   ci_token: string;
+  expires_at: string | null;
 }
 
 export interface ScanSnapshotDto {

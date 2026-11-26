@@ -45,11 +45,13 @@ def test_connect_list_rotate_disconnect_flow(client):
     connect = client.post("/repos", json={"full_name": "me/repo"}, headers=client.auth_headers)
     assert connect.status_code == 200
     ci_token = connect.json()["ci_token"]
+    assert connect.json()["expires_at"] is not None
 
     listed = client.get("/repos", headers=client.auth_headers).json()
     assert len(listed) == 1
     repo_id = listed[0]["id"]
     assert listed[0]["revoked_at"] is None
+    assert listed[0]["expires_at"] is not None
 
     dup = client.post("/repos", json={"full_name": "me/repo"}, headers=client.auth_headers)
     assert dup.status_code == 409
@@ -57,6 +59,8 @@ def test_connect_list_rotate_disconnect_flow(client):
     rotated = client.post(f"/repos/{repo_id}/rotate-token", headers=client.auth_headers)
     assert rotated.status_code == 200
     assert rotated.json()["ci_token"] != ci_token
+    # 재발급은 만료일도 새로 늘려준다 — 원래 연결 시점이 아니라 재발급 시점부터 다시 90일
+    assert rotated.json()["expires_at"] > connect.json()["expires_at"]
 
     disconnected = client.delete(f"/repos/{repo_id}", headers=client.auth_headers)
     assert disconnected.status_code == 204
