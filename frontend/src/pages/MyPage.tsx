@@ -75,10 +75,10 @@ export default function MyPage() {
         <LoginNotice>
           <p style={{ fontSize: "1.05rem", marginBottom: "0.5rem" }}>로그인이 필요합니다</p>
           <Link to="/login" style={{ display: "inline-block", marginBottom: "1rem" }}>
-            GitHub로 로그인하기 →
+            로그인하기 →
           </Link>
           <p style={{ fontSize: "0.9rem", color: "#718096" }}>
-            GitHub OAuth App이 아직 설정되지 않았다면, 데모 데이터로 화면을 확인할 수 있습니다:
+            계정이 없다면 회원가입할 수 있고, 데모 데이터로 화면만 먼저 확인할 수도 있습니다:
           </p>
           <Code>
             {"docker compose exec backend python tools/seed_demo_data.py"}
@@ -95,7 +95,7 @@ export default function MyPage() {
       <Container>
         <BackLink onClick={() => navigate("/mypage")}>{"‹"} 마이페이지로 돌아가기</BackLink>
         <TitleRow>
-          <Title>레포 연결 관리</Title>
+          <Title>연동 설정</Title>
         </TitleRow>
         <ConnectedRepos />
       </Container>

@@ -4,6 +4,9 @@ import toast from "react-hot-toast";
 import { connectRepo, disconnectRepo, listRepos, rotateToken } from "../../services/repos";
 import { ConnectedRepoDto, Verdict } from "../../types/mypage";
 import { LoadingSkeleton } from "../../components/common/LoadingSkeleton";
+import GithubLinkSection from "../../components/mypage/GithubLinkSection";
+import TotpSection from "../../components/mypage/TotpSection";
+import { GithubLinkDto } from "../../types/auth";
 
 // 설정 페이지 느낌으로 — 레포마다 카드를 따로 두지 않고 하나의 리스트 박스 안에 구분선으로 나눈다
 const List = styled.div`
@@ -93,6 +96,7 @@ export default function ConnectedRepos() {
   const [fullName, setFullName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [newToken, setNewToken] = useState<string | null>(null);
+  const [githubLink, setGithubLink] = useState<GithubLinkDto | null | undefined>(undefined);
 
   const fetchRepos = async () => {
     try {
@@ -138,51 +142,58 @@ export default function ConnectedRepos() {
 
   return (
     <div>
-      {newToken && (
-        <TokenBanner>
-          <strong>CI 토큰 (지금만 보입니다, 복사해두세요):</strong>
-          <div style={{ marginTop: "0.5rem" }}>{newToken}</div>
-        </TokenBanner>
-      )}
+      <TotpSection />
+      <GithubLinkSection onChange={setGithubLink} />
 
-      <Form onSubmit={handleConnect}>
-        <Input
-          placeholder="owner/repo"
-          value={fullName}
-          onChange={(e) => setFullName(e.target.value)}
-        />
-        <Button type="submit" disabled={submitting}>
-          {submitting ? "연결 중..." : "레포 연결"}
-        </Button>
-      </Form>
+      {githubLink && (
+        <>
+          {newToken && (
+            <TokenBanner>
+              <strong>CI 토큰 (지금만 보입니다, 복사해두세요):</strong>
+              <div style={{ marginTop: "0.5rem" }}>{newToken}</div>
+            </TokenBanner>
+          )}
 
-      {repos.length === 0 && <p>아직 연결된 레포가 없습니다.</p>}
+          <Form onSubmit={handleConnect}>
+            <Input
+              placeholder="owner/repo"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+            />
+            <Button type="submit" disabled={submitting}>
+              {submitting ? "연결 중..." : "레포 연결"}
+            </Button>
+          </Form>
 
-      {repos.length > 0 && (
-        <List>
-          {repos.map((repo) => (
-            <RowItem key={repo.id}>
-              <RepoRow>
-                <div>
-                  <RepoName>{repo.full_name}</RepoName>
-                  <Meta>
-                    토큰 {repo.token_prefix}...
-                    {repo.revoked_at && " · 연결 해제됨"}
-                    {repo.last_scan_at && !repo.revoked_at && (
-                      <> · 마지막 스캔: {new Date(repo.last_scan_at).toLocaleString("ko-KR")} ({VERDICT_LABEL[repo.last_verdict!]})</>
+          {repos.length === 0 && <p>아직 연결된 레포가 없습니다.</p>}
+
+          {repos.length > 0 && (
+            <List>
+              {repos.map((repo) => (
+                <RowItem key={repo.id}>
+                  <RepoRow>
+                    <div>
+                      <RepoName>{repo.full_name}</RepoName>
+                      <Meta>
+                        토큰 {repo.token_prefix}...
+                        {repo.revoked_at && " · 연결 해제됨"}
+                        {repo.last_scan_at && !repo.revoked_at && (
+                          <> · 마지막 스캔: {new Date(repo.last_scan_at).toLocaleString("ko-KR")} ({VERDICT_LABEL[repo.last_verdict!]})</>
+                        )}
+                      </Meta>
+                    </div>
+                    {!repo.revoked_at && (
+                      <Actions>
+                        <SmallButton onClick={() => handleRotate(repo.id)}>토큰 재발급</SmallButton>
+                        <DangerButton onClick={() => handleDisconnect(repo.id)}>연결 해제</DangerButton>
+                      </Actions>
                     )}
-                  </Meta>
-                </div>
-                {!repo.revoked_at && (
-                  <Actions>
-                    <SmallButton onClick={() => handleRotate(repo.id)}>토큰 재발급</SmallButton>
-                    <DangerButton onClick={() => handleDisconnect(repo.id)}>연결 해제</DangerButton>
-                  </Actions>
-                )}
-              </RepoRow>
-            </RowItem>
-          ))}
-        </List>
+                  </RepoRow>
+                </RowItem>
+              ))}
+            </List>
+          )}
+        </>
       )}
     </div>
   );

@@ -4,6 +4,8 @@ import { Verdict } from "../../types/mypage";
 import MonthCalendar from "../../components/mypage/MonthCalendar";
 import { DEMO_REPOS, demoAggregateCalendarFor, demoAggregateSnapshotsFor, demoCalendarFor, demoSnapshotsFor } from "./demoData";
 import { githubAvatarUrl } from "../../utils/github";
+import GithubLinkSection from "../../components/mypage/GithubLinkSection";
+import { GithubLinkDto } from "../../types/auth";
 
 const SubTabBar = styled.div`
   display: flex;
@@ -166,8 +168,10 @@ export default function ScanHistory() {
   const [{ year, month }, setYearMonth] = useState(today());
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [openSnapshotId, setOpenSnapshotId] = useState<number | null>(null);
+  // null = 아직 조회 중. CI/CD 연동(레포 연결)은 GitHub 계정이 연결되어 있어야 들어갈 수 있다.
+  const [githubLink, setGithubLink] = useState<GithubLinkDto | null | undefined>(undefined);
 
-  const showCalendar = subTab === "explore" || selectedRepoId !== null;
+  const showCalendar = subTab === "explore" || (!!githubLink && selectedRepoId !== null);
   const calendar = showCalendar
     ? subTab === "connected" && selectedRepoId !== null
       ? demoCalendarFor(selectedRepoId, year, month)
@@ -206,19 +210,24 @@ export default function ScanHistory() {
       </SubTabBar>
 
       {subTab === "connected" && (
-        <PickerSection>
-          <PickerLabel>연결된 레포 ({DEMO_REPOS.length}개) — 하나를 선택하세요</PickerLabel>
-          <RepoList>
-            {DEMO_REPOS.map((repo) => (
-              <RepoCard key={repo.id} $active={selectedRepoId === repo.id} onClick={() => selectRepo(repo.id)}>
-                <RepoIcon src={githubAvatarUrl(repo.full_name)} alt="" />
-                <RepoName>{repo.full_name}</RepoName>
-                <VerdictDot $verdict={repo.last_verdict} />
-              </RepoCard>
-            ))}
-          </RepoList>
-          {selectedRepoId === null && <p>레포를 선택하면 달력이 표시됩니다.</p>}
-        </PickerSection>
+        <>
+          <GithubLinkSection onChange={setGithubLink} />
+          {githubLink && (
+            <PickerSection>
+              <PickerLabel>연결된 레포 ({DEMO_REPOS.length}개) — 하나를 선택하세요</PickerLabel>
+              <RepoList>
+                {DEMO_REPOS.map((repo) => (
+                  <RepoCard key={repo.id} $active={selectedRepoId === repo.id} onClick={() => selectRepo(repo.id)}>
+                    <RepoIcon src={githubAvatarUrl(repo.full_name)} alt="" />
+                    <RepoName>{repo.full_name}</RepoName>
+                    <VerdictDot $verdict={repo.last_verdict} />
+                  </RepoCard>
+                ))}
+              </RepoList>
+              {selectedRepoId === null && <p>레포를 선택하면 달력이 표시됩니다.</p>}
+            </PickerSection>
+          )}
+        </>
       )}
 
       {showCalendar && (

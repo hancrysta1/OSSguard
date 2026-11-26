@@ -81,7 +81,7 @@ export default function Sidebar() {
           Home
         </NavItem>
         <NavItem $active={path === "/mypage"} onClick={() => navTo("/mypage")}>
-          마이페이지{isAuthenticated && user ? ` (${user.github_login})` : ""}
+          마이페이지{isAuthenticated && user ? ` (${user.email})` : ""}
         </NavItem>
       </Section>
 
@@ -94,7 +94,7 @@ export default function Sidebar() {
           </ToggleBtn>
         ) : (
           <ToggleBtn onClick={() => navTo("/login")} style={{ marginBottom: "0.5rem" }}>
-            GitHub로 로그인
+            로그인
           </ToggleBtn>
         )}
         <ToggleBtn onClick={toggleTheme}>
