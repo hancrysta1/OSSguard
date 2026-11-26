@@ -23,3 +23,17 @@ review_required:
 
 # 위 두 목록에 없는 라이선스(예: MIT, Apache-2.0)는 기본적으로 PASS.
 # 라이선스 정보가 비어있거나(NOASSERTION) 목록에 없는 미상 라이선스는 항상 REVIEW로 처리한다.
+
+# 반입 금지 예외(waiver) — banned에 걸려도 "누가, 왜 승인했는지"가 기록되면 그 패키지만
+# BLOCK에서 빠진다(판정 결과의 exempted 목록으로 이동). 몰래 banned 목록을 지우는 대신
+# 이걸 쓰면 예외 자체가 감사 가능한 기록으로 남는다.
+# license에 "any"를 쓰면 그 패키지의 모든 라이선스에 예외가 적용된다.
+# expires를 생략하면 만료 없음 — 날짜가 지나면 예외가 자동으로 풀리고 다시 BLOCK된다.
+# 예시:
+# exceptions:
+#   - package: some-agpl-lib
+#     license: AGPL-3.0-only
+#     reason: "벤더 협상 중, 법무팀 임시 승인 (JIRA-1234)"
+#     approved_by: "legal-team"
+#     expires: "2026-12-31"
+exceptions: []
