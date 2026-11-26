@@ -44,6 +44,41 @@ exceptions:
 
 종료 코드: `0` = 통과(PASS/REVIEW), `1` = 반입 금지 라이선스 발견(머지 차단), `2` = 입력 오류.
 
+## Docker 이미지로 쓰기 (GitHub Actions가 아닌 CI에서도)
+
+pip 설치와 GitHub Actions 전용이던 기존 두 방법과 달리, 이 이미지는 syft까지 포함하고
+있어서 GitLab CI/Jenkins/로컬 어디서든 syft 설치 단계 없이 그대로 쓸 수 있습니다.
+마운트한 디렉터리에서 SBOM 생성 → 정책 대조까지 한 번에 실행합니다.
+
+```bash
+docker run --rm \
+  -v "$(pwd)":/workspace:ro \
+  -e OSSGUARD_REPORT_URL="https://<your-ossguard-host>/ingest/snapshot" \
+  -e OSSGUARD_REPORT_TOKEN="ossg_..." \
+  ghcr.io/hancrysta1/ossguard-license-gate:latest
+```
+
+docker compose로 쓰려면:
+
+```yaml
+services:
+  ossguard-scan:
+    image: ghcr.io/hancrysta1/ossguard-license-gate:latest
+    environment:
+      OSSGUARD_REPORT_URL: ${OSSGUARD_REPORT_URL}
+      OSSGUARD_REPORT_TOKEN: ${OSSGUARD_REPORT_TOKEN}
+    volumes:
+      - ./:/workspace:ro
+```
+
+```bash
+docker compose run --rm ossguard-scan
+```
+
+커스텀 정책 파일을 쓰려면 그 파일도 같이 마운트하고 `OSSGUARD_POLICY_FILE` 환경변수로 경로를
+알려주면 됩니다. 종료 코드는 CLI와 동일합니다: `0` = 통과, `1` = 반입 금지 라이선스 발견(머지
+차단), `2` = SBOM 생성 실패 또는 입력 오류.
+
 ## GitHub Actions에서 쓰기
 
 레포 루트에 다음 워크플로우만 추가하면 됩니다. Python 패키징을 전혀 몰라도 됩니다:

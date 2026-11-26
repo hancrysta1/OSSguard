@@ -1,0 +1,38 @@
+name: Publish OSSGuard License Gate image
+
+# license-gate/ 가 바뀌면 ghcr.io에 Docker 이미지로 퍼블리시한다.
+# GITHUB_TOKEN만으로 GHCR에 푸시 가능해서 별도 레지스트리 계정/시크릿이 필요 없다.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "license-gate/**"
+      - ".github/workflows/publish-scanner-image.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: license-gate
+          file: license-gate/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/ossguard-license-gate:latest
+            ghcr.io/${{ github.repository_owner }}/ossguard-license-gate:${{ github.sha }}
