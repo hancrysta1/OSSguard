@@ -32,6 +32,14 @@ banned:
 review_required:
   - GPL-3.0-only
   - LGPL-2.1-only
+# banned에 걸려도 "누가/왜 승인했는지"가 기록되면 그 패키지만 예외로 빠진다 (선택).
+# license에 "any"를 쓰면 그 패키지의 모든 라이선스에 적용된다. expires 생략 시 만료 없음.
+exceptions:
+  - package: some-agpl-lib
+    license: AGPL-3.0-only
+    reason: "벤더 협상 중, 법무팀 임시 승인 (JIRA-1234)"
+    approved_by: "legal-team"
+    expires: "2026-12-31"
 ```
 
 종료 코드: `0` = 통과(PASS/REVIEW), `1` = 반입 금지 라이선스 발견(머지 차단), `2` = 입력 오류.

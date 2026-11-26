@@ -7,6 +7,8 @@ OSSGuard 백엔드(license_checker.py)의 핵심 판정 로직을 그대로 옮�
 
 from __future__ import annotations
 
+from datetime import date
+
 # "permissive"는 뭐든 결합 가능, "copyleft"는 파생물도 같은 라이선스를 요구한다.
 LICENSE_CATEGORIES = {
     "MIT": "permissive",
@@ -38,6 +40,9 @@ DEFAULT_POLICY = {
         "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later",
         "MPL-2.0", "EPL-2.0",
     ],
+    # 반입 금지 예외(waiver) — {package, license("any" 가능), reason, approved_by, expires(선택)}.
+    # 백엔드(license_checker.py)와 동일한 감사 가능한 예외 경로. 기본은 없음.
+    "exceptions": [],
 }
 
 _ALIASES = {
@@ -106,12 +111,63 @@ def detect_conflicts(license_map: dict[str, list[str]]) -> list[dict]:
     return conflicts
 
 
+def _active_exceptions(exceptions: list[dict]) -> list[dict]:
+    """만료된 예외를 걸러낸다. expires가 없으면 만료 없음."""
+    today = date.today()
+    active = []
+    for exc in exceptions:
+        expires = exc.get("expires")
+        if expires:
+            try:
+                if date.fromisoformat(str(expires)) < today:
+                    continue  # 만료됨 — 다시 BLOCK 대상
+            except ValueError:
+                pass  # 날짜 형식이 잘못되면 안전하게 예외를 무시(만료 취급하지 않음)
+        active.append(exc)
+    return active
+
+
+def _find_exception(active_exceptions: list[dict], package: str, license_id: str) -> dict | None:
+    for exc in active_exceptions:
+        if exc.get("package") != package:
+            continue
+        exc_license = exc.get("license", "any")
+        if exc_license == "any" or exc_license == license_id:
+            return exc
+    return None
+
+
 def apply_policy(license_map: dict[str, list[str]], unknown_licenses: list[str], policy: dict) -> dict:
-    """PASS / REVIEW / BLOCK 판정. policy는 {"banned": [...], "review_required": [...]}."""
+    """PASS / REVIEW / BLOCK 판정. policy는 {"banned": [...], "review_required": [...], "exceptions": [...]}.
+
+    banned 라이선스라도 유효한(만료 안 된) exceptions 기록이 있으면 그 패키지만 exempted로
+    빠지고 BLOCK을 강제하지 않는다 — OSSGuard 백엔드와 동일한 감사 가능한 예외 경로.
+    """
     banned_set = set(policy.get("banned") or [])
     review_set = set(policy.get("review_required") or [])
+    active_exceptions = _active_exceptions(policy.get("exceptions") or [])
 
-    banned = [{"license": lic, "packages": pkgs} for lic, pkgs in license_map.items() if lic in banned_set]
+    banned = []
+    exempted = []
+    for lic, pkgs in license_map.items():
+        if lic not in banned_set:
+            continue
+        still_banned = []
+        for pkg in pkgs:
+            exc = _find_exception(active_exceptions, pkg, lic)
+            if exc:
+                exempted.append({
+                    "package": pkg,
+                    "license": lic,
+                    "reason": exc.get("reason", ""),
+                    "approved_by": exc.get("approved_by", ""),
+                    "expires": exc.get("expires"),
+                })
+            else:
+                still_banned.append(pkg)
+        if still_banned:
+            banned.append({"license": lic, "packages": still_banned})
+
     review = [{"license": lic, "packages": pkgs} for lic, pkgs in license_map.items() if lic in review_set]
 
     if banned:
@@ -126,6 +182,7 @@ def apply_policy(license_map: dict[str, list[str]], unknown_licenses: list[str],
         "banned": banned,
         "review_required": review,
         "unassessed_license_packages": unknown_licenses[:20],
+        "exempted": exempted,
     }
 
 
