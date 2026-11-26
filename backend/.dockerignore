@@ -10,6 +10,11 @@ __pycache__/
 .venv/
 venv/
 
+# 로컬 dev SQLite 파일 — COPY . .가 이걸 그대로 이미지에 구워버리면, 빈 named volume이
+# 마운트될 때 Docker가 이미지 안의 이 파일로 자동 채워버린다(볼륨을 지워도 이미지 재빌드
+# 전까진 옛 스키마가 계속 살아남는 원인이었음). 이미지는 항상 빈 /app/data로 시작해야 한다.
+data/
+
 # Git
 .git/
 
