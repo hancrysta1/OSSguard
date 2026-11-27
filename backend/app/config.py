@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     # AI - Ollama
     OLLAMA_HOST: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "llama3"
+    # Ollama가 응답 없이 멈추면 호출이 무한정 블로킹되던 문제(TROUBLESHOOTING.md
+    # 2026-11-27) — 상한을 둬서, 안 끝나면 각 호출부의 기존 except로 템플릿/휴리스틱
+    # 폴백이 타도록 한다. num_predict가 가장 큰 호출(vulnerability_prioritizer, 2048
+    # 토큰)도 느린 CPU 추론에서 끝낼 수 있게 여유를 둔 값.
+    OLLAMA_TIMEOUT_SECONDS: float = 60.0
 
     # AI - CodeBERT
     CODEBERT_MODEL: str = "microsoft/codebert-base"

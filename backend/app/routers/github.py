@@ -1,65 +1,12 @@
 import json
 from fastapi import APIRouter, HTTPException
 from app.schemas.github import GitHubRepo
-from app.config import settings
 from app.utils.redis_client import redis_client
 from app.utils.logging import get_logger
 from app.workers.tasks import github_analysis_task
 
 log = get_logger(__name__)
 router = APIRouter(prefix="/github", tags=["github"])
-
-
-def _llm_judge_malware(file_path: str, result_data: dict) -> str | None:
-    """LLM 2차 판단: 키워드 탐지된 파일이 진짜 위험한지 판단.
-    Returns: "safe", "malicious", or None (LLM 사용 불가 시)
-    """
-    try:
-        import ollama
-        # Docker 내부에서 ollama 컨테이너 연결
-        client = ollama.Client(host=settings.OLLAMA_HOST)
-
-        # 탐지된 내용 요약
-        flags = []
-        if result_data.get("dangerous_functions"):
-            flags.extend(result_data["dangerous_functions"])
-        if result_data.get("obfuscation_detected"):
-            flags.append("obfuscation")
-        if result_data.get("hardcoded_api_keys"):
-            flags.append("hardcoded_secret")
-
-        # 코드 샘플 (탐지된 라인)
-        code_lines = []
-        for func_lines in result_data.get("dangerous_functions_lines", {}).values():
-            for line_info in func_lines:
-                code_lines.append(line_info.get("code", ""))
-        for line_info in result_data.get("hardcoded_api_lines", []):
-            code_lines.append(line_info.get("code", ""))
-        code_sample = "; ".join(code_lines[:3]) if code_lines else "N/A"
-
-        prompt = (
-            f"Keywords [{', '.join(flags)}] found in {file_path}. "
-            f"Code: {code_sample}. "
-            f"Is this safe (test dummy, dev config, normal usage) or malicious (real secret, data theft)? "
-            f"One word:"
-        )
-
-        response = client.chat(
-            model=settings.OLLAMA_MODEL,
-            messages=[{"role": "user", "content": prompt}],
-            options={"temperature": 0.1, "num_predict": 10},
-        )
-
-        answer = response["message"]["content"].strip().lower()
-        if "safe" in answer:
-            return "safe"
-        elif "malicious" in answer:
-            return "malicious"
-        return None
-
-    except Exception as e:
-        log.warning("llm_judge_failed", file=file_path, error=str(e))
-        return None
 
 
 @router.post("/store_analysis")

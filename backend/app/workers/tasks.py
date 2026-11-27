@@ -53,7 +53,9 @@ def _llm_filter_malware(malicious_results: list) -> list:
 
     try:
         import ollama
-        client = ollama.Client(host=settings.OLLAMA_HOST)
+        # timeout 없으면 Ollama가 응답 없이 멈출 때 무한정 블로킹된다(TROUBLESHOOTING.md
+        # 2026-11-27). 응답 못 받으면 OllamaError로 터져서 except Exception에서 처리된다.
+        client = ollama.Client(host=settings.OLLAMA_HOST, timeout=settings.OLLAMA_TIMEOUT_SECONDS)
     except Exception:
         return malicious_results  # ollama 없으면 그대로 반환
 

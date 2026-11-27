@@ -58,7 +58,10 @@ async def _ai_chat(question: str, context: str, history: list[dict]) -> str | No
 
         messages.append({"role": "user", "content": question})
 
-        response = ollama.chat(
+        # timeout 없으면 Ollama가 응답 없이 멈출 때 무한정 블로킹된다(TROUBLESHOOTING.md
+        # 2026-11-27). settings.OLLAMA_HOST도 모듈 레벨 ollama.chat()은 무시하던 걸 같이 고친다.
+        client = ollama.Client(host=settings.OLLAMA_HOST, timeout=settings.OLLAMA_TIMEOUT_SECONDS)
+        response = client.chat(
             model=settings.OLLAMA_MODEL,
             messages=messages,
             options={"temperature": 0.3, "num_predict": 1024},
