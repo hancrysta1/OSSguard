@@ -32,6 +32,21 @@ def _get_redis():
     return redis.Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=settings.REDIS_DB, decode_responses=True)
 
 
+def _classify_llm_verdict(answer: str) -> str | None:
+    """LLM 응답 텍스트에서 안전/악성 판정을 뽑는다 (소문자로 들어온다고 가정).
+
+    "malicious"/"unsafe"/"not safe"를 "safe"보다 먼저 검사한다 — 순서를 안 지키면
+    "not safe"나 "unsafe" 같은 부정 표현도 부분 문자열로 "safe"를 포함하고 있어서
+    (`"safe" in "not safe"` → True), 모델이 "악성"이라고 답했는데도 반대로 "안전"으로
+    잘못 판정된다(TROUBLESHOOTING.md 2026-11-27 기록 참고).
+    """
+    if "malicious" in answer or "unsafe" in answer or "not safe" in answer:
+        return "malicious"
+    if "safe" in answer:
+        return "safe"
+    return None
+
+
 def _llm_filter_malware(malicious_results: list) -> list:
     """LLM 2차 판단: 키워드 탐지된 파일이 진짜 위험한지 판단하여 llm_verdict 추가."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -92,12 +107,7 @@ def _llm_filter_malware(malicious_results: list) -> list:
                 options={"temperature": 0.1, "num_predict": 10},
             )
             answer = response["message"]["content"].strip().lower()
-            if "safe" in answer:
-                entry["llm_verdict"] = "safe"
-            elif "malicious" in answer:
-                entry["llm_verdict"] = "malicious"
-            else:
-                entry["llm_verdict"] = None
+            entry["llm_verdict"] = _classify_llm_verdict(answer)
         except Exception as e:
             log.warning("llm_filter_timeout", file=file_path, error=str(e))
             entry["llm_verdict"] = None
