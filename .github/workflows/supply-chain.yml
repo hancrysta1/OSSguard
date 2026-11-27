@@ -18,22 +18,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: 의존성 설치
-        run: pip install structlog pydantic-settings
-
-      # 서비스의 설치 전 사전 검사와 같은 함수로 이 저장소의 의존성을 검사한다.
+      # 이 레포에서 떼어낸 독립 모듈(typosquat-guard/, action.yml)을 그대로 가져다 쓴다 —
+      # 외부 레포가 `uses: hancrysta1/OSSguard/typosquat-guard@main`으로 쓰는 것과 동일한 경로다.
       # pyotp(TOTP 2FA용, pyauth/pyotp)는 pytz와 이름이 비슷해서 오탐으로 걸림 — 실제
       # PyPI의 정식 패키지라 --allow로 예외 처리.
       - name: 의존성 파일 검사
-        run: |
-          python backend/tools/check_dependencies.py \
-            --allow pyotp \
-            backend/pyproject.toml \
-            frontend/package.json
+        uses: ./typosquat-guard
+        with:
+          files: "backend/pyproject.toml frontend/package.json"
+          allow: "pyotp"
 
   detection-quality:
     name: 탐지 품질 회귀 검사
@@ -47,16 +40,15 @@ jobs:
         with:
           python-version: "3.12"
 
-      # 탐지 모듈은 Syft/Trivy/YARA/Ollama 없이 돌아간다. 임포트에 필요한 최소 의존성만 설치한다.
       - name: 의존성 설치
-        run: pip install pytest structlog pydantic-settings
+        run: pip install pytest ./typosquat-guard
 
       - name: 표본 27개로 재현율·정밀도 검사
-        working-directory: backend
-        run: pytest tests/test_typosquatting_quality.py -v -s
+        working-directory: typosquat-guard
+        run: pytest tests/test_detector.py -v -s
 
       - name: Before/After 벤치마크 출력
-        working-directory: backend
+        working-directory: typosquat-guard
         run: python tests/benchmark/run_typo_benchmark.py
 
   license-gate:

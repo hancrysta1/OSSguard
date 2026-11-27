@@ -1,0 +1,46 @@
+name: "OSSGuard Typosquat Guard"
+description: "의존성 파일의 패키지명이 타이포스쿼팅 의심이면 CI를 실패시킨다 (ossguard-typosquat-guard 기반, OSSGuard 비종속)"
+author: "hancrysta1"
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  files:
+    description: "검사할 의존성 파일 경로 (공백으로 여러 개, 보통 requirements.txt/pyproject.toml/package.json)"
+    required: true
+  allow:
+    description: "의심으로 잡혔지만 정상임이 확인된 패키지명 (공백으로 여러 개)"
+    required: false
+    default: ""
+  report-url:
+    description: "OSSGuard 마이페이지 ingest 엔드포인트 URL (선택 — 생략하면 리포팅 안 함)"
+    required: false
+    default: ""
+  report-token:
+    description: "OSSGuard에서 발급받은 레포별 CI 토큰 (선택). 반드시 secrets로 전달할 것"
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: ossguard-typosquat-guard 설치
+      shell: bash
+      run: pip install "${{ github.action_path }}"
+
+    - name: 타이포스쿼팅 게이트
+      shell: bash
+      env:
+        OSSGUARD_REPORT_URL: ${{ inputs.report-url }}
+        OSSGUARD_REPORT_TOKEN: ${{ inputs.report-token }}
+      run: |
+        ALLOW_ARGS=""
+        for name in ${{ inputs.allow }}; do
+          ALLOW_ARGS="$ALLOW_ARGS --allow $name"
+        done
+        ossguard-typosquat-guard $ALLOW_ARGS ${{ inputs.files }}

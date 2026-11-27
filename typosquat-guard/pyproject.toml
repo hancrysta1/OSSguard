@@ -1,0 +1,23 @@
+[project]
+name = "ossguard-typosquat-guard"
+version = "0.1.0"
+description = "PyPI/npm 패키지명 타이포스쿼팅을 탐지하는 독립 실행형 CI 게이트 (OSSGuard 비종속)"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "httpx>=0.28.0",
+    "tomli>=2.0.0; python_version < '3.11'",
+]
+
+[project.scripts]
+ossguard-typosquat-guard = "ossguard_typosquat_guard.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -20,7 +20,12 @@ dependencies = [
     "pyjwt>=2.9.0",
     "bcrypt>=4.2.0",
     "pyotp>=2.9.0",
+    "ossguard-typosquat-guard",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "pytest-asyncio>=0.24", "httpx>=0.28.0"]
+
+# 같은 레포의 독립 패키지를 경로로 가져온다 — PyPI에 올라가 있지 않아도 uv sync로 바로 쓸 수 있다.
+[tool.uv.sources]
+ossguard-typosquat-guard = { path = "../typosquat-guard" }

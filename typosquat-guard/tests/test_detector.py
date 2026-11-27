@@ -1,15 +1,11 @@
 """타이포스쿼팅 탐지 품질 회귀 테스트.
 
-벤치마크 스크립트(`tests/benchmark/run_typo_benchmark.py`)는 탐지 로직을 사본으로 들고 있어
-서비스 코드만 바뀌면 값이 어긋난다. 이 테스트는 운영에서 쓰는 `detect_typosquatting()`을
-그대로 호출해 같은 표본으로 재현율·정밀도를 다시 계산하고, 기준 아래로 떨어지면 실패한다.
-
 표본: 가짜 이름 12개(실제 사고 사례 2개 포함) + 정상 이름 15개 = 27개
 """
 
 import pytest
 
-from app.services.typosquatting import detect_typosquatting
+from ossguard_typosquat_guard.detector import detect_typosquatting
 
 # ─── 기준값 ───────────────────────────────────────────────
 # 현재 값은 재현율 100%(12개 전부), 정밀도 100%.
@@ -135,3 +131,14 @@ def test_real_incident_packages_detected(package_name):
     is_typo, official = detect_typosquatting(package_name)
     assert is_typo, f"실제 사고 패키지 '{package_name}'를 탐지하지 못했습니다"
     assert official, f"'{package_name}'의 정식 패키지명을 돌려주지 않았습니다"
+
+
+def test_detects_edit_distance_typo():
+    is_typo, official = detect_typosquatting("reqeusts")
+    assert is_typo is True
+    assert official == "requests"
+
+
+def test_ignores_unrelated_name():
+    is_typo, _ = detect_typosquatting("completely-different-pkg")
+    assert is_typo is False

@@ -1135,6 +1135,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
     { name = "ollama" },
+    { name = "ossguard-typosquat-guard" },
     { name = "pydantic-settings" },
     { name = "pyjwt" },
     { name = "pyotp" },
@@ -1164,6 +1165,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28.0" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.28.0" },
     { name = "ollama", specifier = ">=0.4.0" },
+    { name = "ossguard-typosquat-guard", directory = "../typosquat-guard" },
     { name = "pydantic-settings", specifier = ">=2.6.0" },
     { name = "pyjwt", specifier = ">=2.9.0" },
     { name = "pyotp", specifier = ">=2.9.0" },
@@ -1178,6 +1180,22 @@ requires-dist = [
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34.0" },
     { name = "websockets", specifier = ">=14.0" },
     { name = "yara-python", specifier = ">=4.5.0" },
+]
+provides-extras = ["dev"]
+
+[[package]]
+name = "ossguard-typosquat-guard"
+version = "0.1.0"
+source = { directory = "../typosquat-guard" }
+dependencies = [
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.28.0" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
+    { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2.0.0" },
 ]
 provides-extras = ["dev"]
 

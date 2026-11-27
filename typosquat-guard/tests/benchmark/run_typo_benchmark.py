@@ -1,18 +1,13 @@
 #!/usr/bin/env python3
 """타이포스쿼팅 탐지 Before/After 벤치마크
 
-After는 서비스 코드(`app.services.typosquatting`)를 그대로 호출한다. 사본을 두면
-서비스 코드가 바뀌어도 점수가 그대로라 값이 실제 동작을 보증하지 못하기 때문이다.
+After는 패키지 코드(`ossguard_typosquat_guard.detector`)를 그대로 호출한다. 사본을 두면
+코드가 바뀌어도 점수가 그대로라 값이 실제 동작을 보증하지 못하기 때문이다.
 Before는 이미 없어진 옛 로직이라 재현용 사본을 남겨 둔다.
 
-실행: backend 디렉터리에서 `python3 tests/benchmark/run_typo_benchmark.py`
-(서비스 코드 임포트에 Python 3.11+ 와 structlog, pydantic-settings 가 필요하다.)
+실행: typosquat-guard 디렉터리에서 `python3 tests/benchmark/run_typo_benchmark.py`
 """
 import difflib
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 # ═══════════ Before: 기존 방식 (10개 패키지, threshold 0.9) ═══════════
 
@@ -29,9 +24,9 @@ def detect_before(pkg):
     return False, None
 
 
-# ═══════════ After: 현재 서비스 코드를 그대로 호출 ═══════════
+# ═══════════ After: 현재 패키지 코드를 그대로 호출 ═══════════
 
-from app.services.typosquatting import detect_typosquatting as detect_after  # noqa: E402
+from ossguard_typosquat_guard.detector import detect_typosquatting as detect_after  # noqa: E402
 
 
 # ═══════════ 테스트 케이스 ═══════════
@@ -111,7 +106,7 @@ print(f"  샘플: 악성 {mal_count}개 / 정상 {ben_count}개")
 print(f"{'='*60}")
 
 b = run_benchmark("Before (10개 패키지, SequenceMatcher 0.9)", detect_before)
-a = run_benchmark("After (서비스 코드 app.services.typosquatting 호출)", detect_after)
+a = run_benchmark("After (패키지 코드 ossguard_typosquat_guard.detector 호출)", detect_after)
 
 print(f"\n{'='*60}")
 print(f"  Before vs After 비교")
