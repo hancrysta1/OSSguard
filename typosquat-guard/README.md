@@ -24,6 +24,67 @@ ossguard-typosquat-guard --allow pyotp requirements.txt
 
 종료 코드: `0` = 의심 패키지 없음, `1` = 의심 패키지 발견(머지 차단), `2` = 입력 파일을 읽지 못함.
 
+## Docker 이미지로 쓰기 (프레임워크 무관)
+
+pip 설치는 Python이 있는 환경에서만 되지만, 이 이미지는 Python 설치 자체가 필요 없어서
+어떤 프레임워크 CI에서도 `docker pull` 한 줄로 바로 쓸 수 있습니다. 프로젝트 디렉터리를
+`/workspace`에 마운트하면 `requirements*.txt` / `pyproject.toml` / `package.json`을
+최대 3단계 깊이까지 자동으로 찾아 검사합니다 — 어떤 파일이 있는지 직접 지정할 필요 없습니다.
+
+```bash
+docker run --rm -v "$(pwd)":/workspace:ro ghcr.io/hancrysta1/ossguard-typosquat-guard:latest
+```
+
+### FastAPI / Flask / Django 등 (Python — `requirements.txt` 또는 `pyproject.toml`)
+
+위 명령 그대로 씁니다. `uv`/`poetry`로 관리하는 `pyproject.toml`의 `project.dependencies`,
+`optional-dependencies`까지 읽습니다.
+
+### Node.js / Express 등 (`package.json`)
+
+위 명령 그대로 씁니다. `dependencies`, `devDependencies` 둘 다 검사합니다.
+
+```bash
+docker run --rm -v "$(pwd)":/workspace:ro ghcr.io/hancrysta1/ossguard-typosquat-guard:latest
+```
+
+### Spring Framework (Java/Kotlin, Maven·Gradle) — 지금은 지원하지 않습니다
+
+이 도구가 "정식 패키지" 목록으로 들고 있는 건 PyPI/npm 상위 패키지뿐입니다. Maven(`pom.xml`)이나
+Gradle(`build.gradle[.kts]`)의 `groupId:artifactId` 좌표는 이름 체계 자체가 달라서, 지금 로직으로는
+검사해도 전부 "정상"으로만 나와 의미가 없습니다 — 거짓 안전감을 주지 않기 위해 자동 탐색 대상에서도
+일부러 뺐습니다. Spring 프로젝트라도 프론트엔드(`package.json`)나 부속 Python 스크립트가 같이 있으면
+그 부분만 검사됩니다. Maven Central 기준 탐지가 필요하면 별도 기능으로 추가해야 합니다(원하시면 말씀해주세요).
+
+### 파일을 직접 지정하거나 특정 패키지를 예외 처리하려면
+
+자동 탐색이 엉뚱한 파일(예: 테스트 픽스처, 서드파티 벤더 디렉터리)까지 집어내는 저장소라면
+환경변수로 직접 지정하는 게 안전합니다.
+
+```bash
+docker run --rm -v "$(pwd)":/workspace:ro \
+  -e OSSGUARD_SCAN_FILES="/workspace/backend/pyproject.toml /workspace/frontend/package.json" \
+  -e OSSGUARD_ALLOW="pyotp" \
+  ghcr.io/hancrysta1/ossguard-typosquat-guard:latest
+```
+
+docker compose로 쓰려면:
+
+```yaml
+services:
+  typosquat-guard:
+    image: ghcr.io/hancrysta1/ossguard-typosquat-guard:latest
+    environment:
+      OSSGUARD_ALLOW: ${OSSGUARD_ALLOW}
+      OSSGUARD_REPORT_URL: ${OSSGUARD_REPORT_URL}
+      OSSGUARD_REPORT_TOKEN: ${OSSGUARD_REPORT_TOKEN}
+    volumes:
+      - ./:/workspace:ro
+```
+
+종료 코드는 CLI와 동일합니다: `0` = 의심 패키지 없음, `1` = 의심 패키지 발견(머지 차단),
+`2` = 의존성 파일을 못 찾음/읽지 못함.
+
 ## GitHub Actions에서 쓰기
 
 ```yaml
