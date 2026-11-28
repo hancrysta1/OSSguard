@@ -202,3 +202,77 @@ def test_remediation_report_empty_when_no_repos(seeded_client, tmp_path):
     # 존재하지 않는 user_id라 get_current_user가 401을 낼 수도 있고, 빈 레포 목록으로 200일 수도
     # 있다 — 어느 쪽이든 500은 아니어야 한다.
     assert resp.status_code in (200, 401)
+
+
+def test_pending_analyses_returns_in_progress_task(seeded_client, monkeypatch):
+    # ingest.py가 트리거할 때 저장하는 모양 그대로 재현 — commit_sha가 'abc'인 ai_analysis 행.
+    from app.db.database import get_db
+    from app.main import app as fastapi_app
+
+    db_gen = fastapi_app.dependency_overrides[get_db]()
+    db = next(db_gen)
+    repo = db.query(ConnectedRepo).filter_by(full_name="demo/repo").one()
+    db.add(
+        ScanSnapshot(
+            repo_id=repo.id,
+            ran_at=datetime.utcnow(),
+            scan_date=date.today(),
+            verdict="REVIEW",
+            check_name="ai_analysis",
+            banned_count=0,
+            review_count=0,
+            raw_result=json.dumps({"status": "pending", "task_id": "task-xyz", "github_url": "https://github.com/demo/repo"}),
+            commit_sha="abc",
+        )
+    )
+    db.commit()
+    db.close()
+
+    class FakeAsyncResult:
+        status = "STARTED"
+
+    monkeypatch.setattr(
+        "app.routers.mypage.github_analysis_task.AsyncResult", lambda task_id: FakeAsyncResult()
+    )
+
+    resp = seeded_client.get("/mypage/pending-analyses", headers=seeded_client.auth_headers)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body) == 1
+    assert body[0]["task_id"] == "task-xyz"
+    assert body[0]["repo_full_name"] == "demo/repo"
+
+
+def test_pending_analyses_excludes_completed_task(seeded_client, monkeypatch):
+    from app.db.database import get_db
+    from app.main import app as fastapi_app
+
+    db_gen = fastapi_app.dependency_overrides[get_db]()
+    db = next(db_gen)
+    repo = db.query(ConnectedRepo).filter_by(full_name="demo/repo").one()
+    db.add(
+        ScanSnapshot(
+            repo_id=repo.id,
+            ran_at=datetime.utcnow(),
+            scan_date=date.today(),
+            verdict="REVIEW",
+            check_name="ai_analysis",
+            banned_count=0,
+            review_count=0,
+            raw_result=json.dumps({"status": "pending", "task_id": "task-done", "github_url": "https://github.com/demo/repo"}),
+            commit_sha="def",
+        )
+    )
+    db.commit()
+    db.close()
+
+    class FakeAsyncResult:
+        status = "SUCCESS"
+
+    monkeypatch.setattr(
+        "app.routers.mypage.github_analysis_task.AsyncResult", lambda task_id: FakeAsyncResult()
+    )
+
+    resp = seeded_client.get("/mypage/pending-analyses", headers=seeded_client.auth_headers)
+    assert resp.status_code == 200
+    assert resp.json() == []

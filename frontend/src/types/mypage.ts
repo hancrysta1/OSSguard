@@ -66,3 +66,9 @@ export interface RemediationReportDto {
   resolved: string[];
   still_open: StillOpenFindingDto[];
 }
+
+export interface PendingAnalysisDto {
+  repo_full_name: string;
+  task_id: string;
+  github_url: string;
+}

@@ -185,6 +185,39 @@ const CheckName = styled.span`
   font-size: 0.85rem;
 `;
 
+const CardHeader = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+`;
+
+const HeaderRight = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+`;
+
+const MoreButton = styled.a`
+  padding: 0.25rem 0.6rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  background: ${({ theme }) => theme.colors.surfaceHover};
+  color: ${({ theme }) => theme.colors.textSecondary};
+  text-decoration: none;
+  &:hover { color: ${({ theme }) => theme.colors.text}; }
+`;
+
+const Chevron = styled.span<{ $collapsed: boolean }>`
+  display: inline-block;
+  font-size: 0.7rem;
+  color: ${({ theme }) => theme.colors.textSecondary};
+  transform: rotate(${({ $collapsed }) => ($collapsed ? "-90deg" : "0deg")});
+  transition: transform 0.15s;
+`;
+
 const SUB_TABS = [
   { key: "explore", label: "바로 직접 탐색" },
   { key: "connected", label: "Repo 연결(CI/CD)" },
@@ -279,6 +312,7 @@ export default function ScanHistory() {
   const [selectedDate, setSelectedDate] = useState<string | null>(todayKstDateKey());
   const [openSnapshotId, setOpenSnapshotId] = useState<number | null>(null);
   const [openSnapshotDetail, setOpenSnapshotDetail] = useState<ScanSnapshotDetailDto | null>(null);
+  const [collapsedRuns, setCollapsedRuns] = useState<Set<string>>(new Set());
   // null = 아직 조회 중. CI/CD 연동(레포 연결)은 GitHub 계정이 연결되어 있어야 들어갈 수 있다.
   const [githubLink, setGithubLink] = useState<GithubLinkDto | null | undefined>(undefined);
   const [repos, setRepos] = useState<ConnectedRepoDto[]>([]);
@@ -375,6 +409,15 @@ export default function ScanHistory() {
       .catch(() => setOpenSnapshotDetail(null));
   };
 
+  const toggleRunCollapse = (key: string) => {
+    setCollapsedRuns((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
   return (
     <div>
       <SubTabBar>
@@ -441,40 +484,62 @@ export default function ScanHistory() {
           {loadingSnapshots && <p>불러오는 중...</p>}
           {!loadingSnapshots && !selectedDate && <p>날짜를 선택하면 그날의 스캔 기록을 볼 수 있습니다.</p>}
           {!loadingSnapshots && selectedDate && dayRuns?.length === 0 && <p>{selectedDate}에는 기록이 없습니다.</p>}
-          {dayRuns?.map((run) => (
-            <SnapshotCard key={run.key}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <strong>{run.repo_full_name}</strong>
-                <VerdictBadge $verdict={run.worst_verdict}>{run.worst_verdict}</VerdictBadge>
-              </div>
-              <Meta>
-                {formatKst(run.ran_at)}
-                {run.branch && ` · ${run.branch}`}
-                {run.commit_sha && ` · ${run.commit_sha.slice(0, 7)}`}
-              </Meta>
-              {run.ci_run_url && (
-                <Meta>
-                  <a href={run.ci_run_url} target="_blank" rel="noreferrer">
-                    CI 실행 보기 →
-                  </a>
-                </Meta>
-              )}
-              {run.checks.map((snap) => (
-                <CheckRow key={snap.id} onClick={() => toggleSnapshot(snap)}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <CheckName>{snap.check_name}</CheckName>
-                    <VerdictBadge $verdict={snap.verdict}>{snap.verdict}</VerdictBadge>
+          {dayRuns?.map((run) => {
+            const collapsed = collapsedRuns.has(run.key);
+            const analysisUrl = `/analysis?url=${encodeURIComponent(`https://github.com/${run.repo_full_name}`)}&tab=overview`;
+            return (
+              <SnapshotCard key={run.key}>
+                <CardHeader onClick={() => toggleRunCollapse(run.key)}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                    <Chevron $collapsed={collapsed}>▾</Chevron>
+                    <strong>{run.repo_full_name}</strong>
                   </div>
-                  <Meta>금지 {snap.banned_count}건, 검토 {snap.review_count}건</Meta>
-                  {openSnapshotId === snap.id && (
-                    <DetailBox>
-                      {openSnapshotDetail ? JSON.stringify(openSnapshotDetail.raw_result, null, 2) : "불러오는 중..."}
-                    </DetailBox>
+                  <HeaderRight>
+                    <VerdictBadge $verdict={run.worst_verdict}>{run.worst_verdict}</VerdictBadge>
+                    <MoreButton href={analysisUrl} onClick={(e) => e.stopPropagation()}>
+                      더보기 →
+                    </MoreButton>
+                  </HeaderRight>
+                </CardHeader>
+                <Meta>
+                  {formatKst(run.ran_at)}
+                  {run.branch && ` · ${run.branch}`}
+                  {run.commit_sha && ` · ${run.commit_sha.slice(0, 7)}`}
+                </Meta>
+                {run.ci_run_url && (
+                  <Meta>
+                    <a href={run.ci_run_url} target="_blank" rel="noreferrer">
+                      CI 실행 보기 →
+                    </a>
+                  </Meta>
+                )}
+                {!collapsed &&
+                  run.checks.map((snap) =>
+                    snap.check_name === "ai_analysis" ? (
+                      <CheckRow key={snap.id}>
+                        <CheckName>AI 전체 분석 (SBOM·악성코드·취약점·AI 요약)</CheckName>
+                        <Meta>
+                          "직접 검색"과 같은 파이프라인으로 돌아가요 — 위 "더보기"에서 전체 결과를 볼 수 있어요.
+                        </Meta>
+                      </CheckRow>
+                    ) : (
+                      <CheckRow key={snap.id} onClick={() => toggleSnapshot(snap)}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <CheckName>{snap.check_name}</CheckName>
+                          <VerdictBadge $verdict={snap.verdict}>{snap.verdict}</VerdictBadge>
+                        </div>
+                        <Meta>금지 {snap.banned_count}건, 검토 {snap.review_count}건</Meta>
+                        {openSnapshotId === snap.id && (
+                          <DetailBox>
+                            {openSnapshotDetail ? JSON.stringify(openSnapshotDetail.raw_result, null, 2) : "불러오는 중..."}
+                          </DetailBox>
+                        )}
+                      </CheckRow>
+                    )
                   )}
-                </CheckRow>
-              ))}
-            </SnapshotCard>
-          ))}
+              </SnapshotCard>
+            );
+          })}
         </div>
       </Layout>
       )}

@@ -1,5 +1,5 @@
 import api from "./api";
-import { CalendarMonthDto, RemediationReportDto, ScanSnapshotDetailDto, ScanSnapshotDto } from "../types/mypage";
+import { CalendarMonthDto, PendingAnalysisDto, RemediationReportDto, ScanSnapshotDetailDto, ScanSnapshotDto } from "../types/mypage";
 
 export const getSnapshots = async (params: {
   start: string;
@@ -27,7 +27,21 @@ function isoDateDaysAgo(days: number): string {
 export const getRecentAlerts = async (limit = 10): Promise<ScanSnapshotDto[]> => {
   try {
     const snapshots = await getSnapshots({ start: isoDateDaysAgo(30), end: isoDateDaysAgo(0), silent: true });
-    return snapshots.filter((s) => s.verdict !== "PASS").slice(0, limit);
+    // ai_analysis는 license_policy/typosquatting처럼 실제 "검토 필요" 항목이 아니라
+    // 백엔드 전체 분석 트리거 마커일 뿐이라(항상 verdict=REVIEW, 카운트 0) 알림에서 뺀다 —
+    // "진행 중"인 것만 getPendingAnalyses()로 따로 보여준다.
+    return snapshots.filter((s) => s.verdict !== "PASS" && s.check_name !== "ai_analysis").slice(0, limit);
+  } catch {
+    return [];
+  }
+};
+
+/** CI가 보고할 때마다 트리거되는 전체 분석(github_analysis_task) 중 아직 안 끝난 것들 —
+ * NotificationBell이 폴링해서 "분석 중" 실시간 표시를 한다. */
+export const getPendingAnalyses = async (): Promise<PendingAnalysisDto[]> => {
+  try {
+    const res = await api.get("/mypage/pending-analyses", { _silent: true } as Record<string, unknown>);
+    return res.data;
   } catch {
     return [];
   }

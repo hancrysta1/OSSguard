@@ -41,3 +41,9 @@ class RemediationReportOut(BaseModel):
     new: list[str]
     resolved: list[str]
     still_open: list[StillOpenFindingOut]
+
+
+class PendingAnalysisOut(BaseModel):
+    repo_full_name: str
+    task_id: str
+    github_url: str

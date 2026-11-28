@@ -2,9 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import { useAnalysisContext } from "../../context/AnalysisContext";
-import { getRecentAlerts } from "../../services/mypage";
+import { getPendingAnalyses, getRecentAlerts } from "../../services/mypage";
 import { formatKst } from "../../utils/kst";
-import { ScanSnapshotDto } from "../../types/mypage";
+import { PendingAnalysisDto, ScanSnapshotDto } from "../../types/mypage";
+
+// CI가 보고할 때마다 트리거되는 전체 분석이 떠 있는 동안, 사용자 본인이 직접 검색을
+// 안 해도 알림에 "분석 중"이 뜨게 폴링한다 — 진행률(%)까지는 못 보여준다(그건
+// Redis pub/sub으로만 실시간 전달되고 영구 저장이 안 돼서, 그 순간 구독 중이어야만
+// 받을 수 있다) — 대신 몇 초째 진행 중인지만 보여준다.
+const PENDING_ANALYSES_POLL_MS = 15000;
 
 // "GPL-3.0-only 검토 필요" 식으로 banned/review 건수가 바로 보이게. check_name이
 // CI 체크 종류(license_policy/typosquat_guard 등)를 말해주므로 같이 붙인다.
@@ -163,6 +169,7 @@ export default function NotificationBell() {
   const { state: analysisState } = useAnalysisContext();
   const [now, setNow] = useState(Date.now());
   const [alerts, setAlerts] = useState<ScanSnapshotDto[]>([]);
+  const [pendingCi, setPendingCi] = useState<PendingAnalysisDto[]>([]);
 
   const inProgress = analysisState.status === "loading" && analysisState.startedAt;
 
@@ -186,6 +193,28 @@ export default function NotificationBell() {
     getRecentAlerts().then(setAlerts);
   }, []);
 
+  // CI 연동 레포가 커밋을 보고할 때마다 트리거되는 전체 분석이 떠 있는 동안, 알림에도
+  // "분석 중"이 보이게 주기적으로 확인한다 — 끝나면(pending 목록에서 사라지면) 알림
+  // 목록도 같이 새로고침해서 결과를 반영한다.
+  useEffect(() => {
+    let cancelled = false;
+    const poll = () => {
+      getPendingAnalyses().then((next) => {
+        if (cancelled) return;
+        setPendingCi((prev) => {
+          if (prev.length > 0 && next.length === 0) getRecentAlerts().then(setAlerts);
+          return next;
+        });
+      });
+    };
+    poll();
+    const timer = setInterval(poll, PENDING_ANALYSES_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, []);
+
   const goToDetail = () => {
     // 레포+날짜를 특정해 바로 보여주는 상세 라우트가 아직 없어서, 일단 스캔 히스토리
     // 탭으로 보낸다 — 거기서 날짜를 골라 실제 기록을 볼 수 있다.
@@ -198,7 +227,12 @@ export default function NotificationBell() {
     setOpen(false);
   };
 
-  const totalCount = alerts.length + (inProgress ? 1 : 0);
+  const goToCiAnalysis = (githubUrl: string) => {
+    navigate(`/analysis?url=${encodeURIComponent(githubUrl)}&tab=overview`);
+    setOpen(false);
+  };
+
+  const totalCount = alerts.length + (inProgress ? 1 : 0) + pendingCi.length;
   const blockItems = alerts.filter((n) => n.verdict === "BLOCK");
   const reviewItems = alerts.filter((n) => n.verdict === "REVIEW");
 
@@ -229,6 +263,15 @@ export default function NotificationBell() {
               </ItemText>
             </Item>
           )}
+          {pendingCi.map((p) => (
+            <Item key={p.task_id} onClick={() => goToCiAnalysis(p.github_url)}>
+              <InProgressDot />
+              <ItemText>
+                <ItemRepo>{p.repo_full_name} AI 분석 중</ItemRepo>
+                <ItemTime>CI 연동 — 끝나면 자동으로 사라집니다</ItemTime>
+              </ItemText>
+            </Item>
+          ))}
           {blockItems.length > 0 && (
             <>
               <SectionLabel $critical>조치 필요</SectionLabel>
