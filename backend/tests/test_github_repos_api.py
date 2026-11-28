@@ -182,6 +182,15 @@ def test_build_workflow_yaml_does_not_need_ecosystem_detection():
     assert "/workspace" in yaml_text
 
 
+def test_build_workflow_yaml_forwards_github_context_env_vars():
+    # docker run은 러너의 환경변수를 자동으로 물려주지 않는다 — 이걸 빠뜨리면
+    # report.py의 commit_sha/branch/ci_run_url 자동 채우기가 전부 null로 찍힌다
+    # (실제 스캔 기록에서 확인, 2026-11-29).
+    yaml_text = gh.build_workflow_yaml()
+    for var in ("GITHUB_SHA", "GITHUB_REF_NAME", "GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"):
+        assert f"-e {var}" in yaml_text
+
+
 def test_get_latest_run_id_returns_most_recent_run(monkeypatch):
     class FakeResp:
         status_code = 200

@@ -98,8 +98,19 @@ def build_workflow_yaml(ci_token_placeholder: str = f"${{{{ secrets.{_SECRET_NAM
 
     두 이미지 다 컨테이너 안에서 의존성 파일을 알아서 찾는다(docker-entrypoint.sh
     참고) — Python/Node/Java/C# 전부 자동 인식이라 어느 생태계인지 따로 알려줄
-    필요가 없다."""
+    필요가 없다.
+
+    `docker run`은 호스트(러너)의 환경변수를 자동으로 물려주지 않는다 — `-e
+    GITHUB_SHA`처럼 값 없이 이름만 주면 "지금 셸에 있는 값을 그대로 전달"하는
+    뜻이라, 이렇게 명시해야만 report.py의 _detect_ci_metadata()가 커밋/브랜치/
+    실행 링크를 알아낼 수 있다. 처음 Docker 방식으로 바꿨을 때 이걸 빠뜨려서
+    실제 스캔 기록에 commit_sha/ci_run_url이 전부 null로 찍히는 걸로 확인함
+    (2026-11-29)."""
     report_url = f"{settings.PUBLIC_API_URL}/ingest/snapshot"
+    ci_context_env = (
+        "-e GITHUB_SHA -e GITHUB_REF_NAME -e GITHUB_SERVER_URL "
+        "-e GITHUB_REPOSITORY -e GITHUB_RUN_ID"
+    )
     return f"""name: OSSGuard Check
 
 on:
@@ -118,6 +129,7 @@ jobs:
           docker run --rm -v "${{{{ github.workspace }}}}:/workspace" \\
             -e OSSGUARD_REPORT_URL="{report_url}" \\
             -e OSSGUARD_REPORT_TOKEN="{ci_token_placeholder}" \\
+            {ci_context_env} \\
             {_LICENSE_GATE_IMAGE}
 
       - name: Typosquat Guard
@@ -125,6 +137,7 @@ jobs:
           docker run --rm -v "${{{{ github.workspace }}}}:/workspace" \\
             -e OSSGUARD_REPORT_URL="{report_url}" \\
             -e OSSGUARD_REPORT_TOKEN="{ci_token_placeholder}" \\
+            {ci_context_env} \\
             {_TYPOSQUAT_GUARD_IMAGE}
 """
 
