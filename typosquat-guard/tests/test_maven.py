@@ -92,6 +92,20 @@ def test_parse_gradle_groovy_string_literal(tmp_path):
     assert "org.junit.jupiter:junit-jupiter" in coords
 
 
+def test_parse_gradle_version_built_via_concatenation(tmp_path):
+    # 실제 SCADA-LTS(1023 star)의 build.gradle에서 발견한 패턴 — 버전이 변수로
+    # 이어붙여져서 리터럴 안에 없다. groupId:artifactId까지는 그래도 뽑아야 한다.
+    build = tmp_path / "build.gradle"
+    build.write_text(
+        """def tomcatVersion = '9.0.86'
+dependencies {
+    providedCompile 'org.apache.tomcat:tomcat-catalina:' + tomcatVersion
+}
+"""
+    )
+    assert parse_gradle(str(build)) == ["org.apache.tomcat:tomcat-catalina"]
+
+
 def test_parse_gradle_kotlin_dsl(tmp_path):
     build = tmp_path / "build.gradle.kts"
     build.write_text(

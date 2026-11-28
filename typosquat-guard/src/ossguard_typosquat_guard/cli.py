@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """ossguard-typosquat-guard — 의존성 파일의 패키지명이 타이포스쿼팅 의심인지 검사해 CI 머지를 게이트한다.
 
-requirements.txt / pyproject.toml / package.json / pom.xml / build.gradle[.kts] 중
-어떤 조합이든 그대로 넘기면 된다(OSSGuard 종속 없음). 파일명으로 생태계를 판단해서
-PyPI/npm 평평한 이름과 Maven groupId:artifactId 좌표를 각각 맞는 탐지기로 검사한다.
+requirements.txt / pyproject.toml / package.json / pom.xml / build.gradle[.kts] /
+*.csproj / packages.config 중 어떤 조합이든 그대로 넘기면 된다(OSSGuard 종속 없음).
+파일명으로 생태계를 판단해서 PyPI/npm·NuGet의 평평한 이름과 Maven의
+groupId:artifactId 좌표를 각각 맞는 탐지기로 검사한다.
 
 사용법:
     ossguard-typosquat-guard requirements.txt
-    ossguard-typosquat-guard pyproject.toml package.json pom.xml
+    ossguard-typosquat-guard pyproject.toml package.json pom.xml MyApp.csproj
     ossguard-typosquat-guard --allow my-pkg --allow other-pkg requirements.txt
 
 OSSGUARD_REPORT_URL / OSSGUARD_REPORT_TOKEN 환경변수가 있으면 결과를 그 URL로도 보고한다.
@@ -29,8 +30,14 @@ import sys
 from . import __version__
 from .detector import detect_typosquatting
 from .maven import detect_maven_typosquatting
+from .nuget import detect_nuget_typosquatting
 from .parsers import TOMLDecodeError, XMLParseError, collect_dependencies
 from .report import report_snapshot
+
+_DETECTORS = {
+    "maven": detect_maven_typosquatting,
+    "nuget": detect_nuget_typosquatting,
+}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -62,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         total += len(packages)
         print(f"{path} — 패키지 {len(packages)}개 검사")
 
-        detect = detect_maven_typosquatting if ecosystem == "maven" else detect_typosquatting
+        detect = _DETECTORS.get(ecosystem, detect_typosquatting)
         for name in packages:
             if name.lower() in allowed:
                 continue

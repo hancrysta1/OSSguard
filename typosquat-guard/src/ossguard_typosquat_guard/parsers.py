@@ -96,6 +96,10 @@ def parse_pom(path: str) -> list[str]:
 # DSL 양쪽에서 가장 흔한 표기법. 설정 이름(implementation/api/testImplementation/...)은
 # 무엇이든 상관없이, 좌표 리터럴 자체만 본다.
 _GRADLE_COORDINATE_LITERAL = re.compile(r"""['"]([A-Za-z0-9_.\-]+):([A-Za-z0-9_.\-]+):[^'"]+['"]""")
+# 버전을 변수로 이어붙이는 경우 — 'org.apache.tomcat:tomcat-catalina:' + tomcatVersion
+# (실제 SCADA-LTS의 build.gradle에서 발견). 문자열이 콜론으로 끝나고 바로 닫히면
+# 뒤에 `+ 변수`가 붙는다는 뜻이라, groupId:artifactId까지만 뽑고 버전은 포기한다.
+_GRADLE_COORDINATE_LITERAL_NO_VERSION = re.compile(r"""['"]([A-Za-z0-9_.\-]+):([A-Za-z0-9_.\-]+):['"]\s*\+""")
 # 옛 스타일 맵 표기: api group: 'com.google.guava', name: 'guava', version: '30.0'
 # — 보통 한 줄에 같이 쓰므로 줄 단위로 찾는다(여러 줄에 걸치면 못 잡는다).
 _GRADLE_GROUP_NAME_MAP = re.compile(r"""group\s*:\s*['"]([^'"]+)['"].*?name\s*:\s*['"]([^'"]+)['"]""")
@@ -105,18 +109,55 @@ def parse_gradle(path: str) -> list[str]:
     """build.gradle/build.gradle.kts에서 Maven 좌표를 뽑는다.
 
     Gradle은 완전한 프로그래밍 언어(Groovy/Kotlin)라 진짜 파서가 아니라 정규식으로
-    실제 흔히 쓰이는 두 표기법만 잡는다. 변수로 좌표를 조립하는 동적인 빌드 스크립트는
-    못 잡는다 — 정적 분석의 근본적인 한계(README에 명시).
+    실제 흔히 쓰이는 표기법만 잡는다. 완전히 변수로 조립되는 좌표
+    (`"$group:$artifact:$version"` 같은 보간)는 여전히 못 잡는다 — 정적 분석의
+    근본적인 한계(README에 명시).
     """
     with open(path, encoding="utf-8") as f:
         text = f.read()
 
     coordinates = [f"{m.group(1)}:{m.group(2)}" for m in _GRADLE_COORDINATE_LITERAL.finditer(text)]
+    coordinates += [
+        f"{m.group(1)}:{m.group(2)}" for m in _GRADLE_COORDINATE_LITERAL_NO_VERSION.finditer(text)
+    ]
     for line in text.splitlines():
         match = _GRADLE_GROUP_NAME_MAP.search(line)
         if match:
             coordinates.append(f"{match.group(1)}:{match.group(2)}")
     return coordinates
+
+
+def parse_csproj(path: str) -> list[str]:
+    """.csproj의 `<PackageReference Include="...">`에서 NuGet 패키지 ID를 뽑는다.
+
+    `<Reference Include="...">`(로컬 DLL, `HintPath`만 있고 NuGet 버전이 없음)는
+    NuGet 패키지가 아니라서 제외하고 `PackageReference`만 본다. `Include` 대신
+    `Update`로 버전만 재지정하는 경우도 있어 둘 다 확인한다.
+    """
+    tree = ET.parse(path)
+    names = []
+    for el in tree.getroot().iter():
+        if _local_tag(el.tag) != "PackageReference":
+            continue
+        package_id = el.get("Include") or el.get("Update")
+        if package_id:
+            names.append(package_id)
+    return names
+
+
+def parse_packages_config(path: str) -> list[str]:
+    """레거시 NuGet `packages.config`(`<package id="..." version="..."/>`)에서
+    패키지 ID를 뽑는다. .csproj가 `PackageReference` 방식으로 넘어오기 전(.NET
+    Framework 시절) 프로젝트에서 여전히 쓰인다."""
+    tree = ET.parse(path)
+    names = []
+    for el in tree.getroot().iter():
+        if _local_tag(el.tag) != "package":
+            continue
+        package_id = el.get("id")
+        if package_id:
+            names.append(package_id)
+    return names
 
 
 def collect_packages(path: str) -> list[str]:
@@ -133,12 +174,17 @@ def collect_packages(path: str) -> list[str]:
 def collect_dependencies(path: str) -> tuple[str, list[str]]:
     """경로를 보고 생태계를 판단해 (ecosystem, 식별자 목록)을 돌려준다.
 
-    ecosystem은 "pypi_npm"(평평한 패키지 이름) 또는 "maven"(groupId:artifactId 좌표)
-    중 하나 — cli.py가 이 값으로 어느 detect_*_typosquatting()을 쓸지 고른다.
+    ecosystem은 "pypi_npm"(평평한 패키지 이름), "maven"(groupId:artifactId 좌표),
+    "nuget"(평평한 NuGet 패키지 ID) 중 하나 — cli.py가 이 값으로 어느
+    detect_*_typosquatting()을 쓸지 고른다.
     """
     basename = os.path.basename(path)
     if basename == "pom.xml":
         return "maven", parse_pom(path)
     if basename.endswith(".gradle") or basename.endswith(".gradle.kts"):
         return "maven", parse_gradle(path)
+    if basename.endswith(".csproj"):
+        return "nuget", parse_csproj(path)
+    if basename == "packages.config":
+        return "nuget", parse_packages_config(path)
     return "pypi_npm", collect_packages(path)
