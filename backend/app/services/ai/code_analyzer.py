@@ -1,7 +1,10 @@
 """Code analysis combining entropy analysis and pattern matching.
 
-CodeBERT(analyze_code_snippet)는 분류기 헤더가 파인튜닝되지 않아 analyze_code_patterns()의
-점수에는 포함하지 않는다 — 함수 자체의 docstring과 TROUBLESHOOTING.md 2026-11-28 참고.
+CodeBERT(analyze_code_snippet)는 `training/train_classifier.py`로 실제 파인튜닝까지
+마쳤지만, 학습 데이터가 36개뿐이라 held-out 검증 recall이 0.5에 그쳤다(절반을 놓침) —
+그래서 analyze_code_patterns()의 combined_score에는 아직 안 넣는다. 더 큰 라벨
+데이터셋으로 재학습해 recall이 충분히 올라오면 다시 넣을 것. 자세한 수치는
+TROUBLESHOOTING.md 2026-11-28 참고.
 """
 
 import math
@@ -16,21 +19,28 @@ _tokenizer = None
 
 
 def _load_model():
-    """Load CodeBERT model lazily. Returns (model, tokenizer) or (None, None)."""
+    """파인튜닝된 체크포인트(`CODEBERT_FINETUNED_PATH`)가 있을 때만 로드한다.
+
+    그 경로가 없으면 일부러 `microsoft/codebert-base`를 `num_labels=2`로 그냥 불러오지
+    않는다 — 그러면 분류기 헤더가 매번 랜덤으로 새로 초기화돼 같은 입력도 호출마다 다른
+    확률이 나오는 원래 버그로 되돌아간다(TROUBLESHOOTING.md 2026-11-28).
+    `app/services/ai/training/train_classifier.py`로 직접 학습시켜야 이 경로가 생긴다.
+    """
     global _model, _tokenizer
     if _model is not None:
         return _model, _tokenizer
 
+    import os
+    if not os.path.isdir(settings.CODEBERT_FINETUNED_PATH):
+        return None, None
+
     try:
         from transformers import AutoTokenizer, AutoModelForSequenceClassification
-        import torch
 
-        _tokenizer = AutoTokenizer.from_pretrained(settings.CODEBERT_MODEL)
-        _model = AutoModelForSequenceClassification.from_pretrained(
-            settings.CODEBERT_MODEL, num_labels=2
-        )
+        _tokenizer = AutoTokenizer.from_pretrained(settings.CODEBERT_FINETUNED_PATH)
+        _model = AutoModelForSequenceClassification.from_pretrained(settings.CODEBERT_FINETUNED_PATH)
         _model.eval()
-        log.info("codebert_model_loaded", model=settings.CODEBERT_MODEL)
+        log.info("codebert_finetuned_model_loaded", path=settings.CODEBERT_FINETUNED_PATH)
         return _model, _tokenizer
     except Exception as e:
         log.warning("codebert_load_failed", error=str(e))

@@ -47,6 +47,13 @@ class Settings(BaseSettings):
     # AI - CodeBERT
     CODEBERT_MODEL: str = "microsoft/codebert-base"
     CODEBERT_CONFIDENCE_THRESHOLD: float = 0.7
+    # 파인튜닝된 악성/정상 분류기 체크포인트 경로(train_classifier.py가 여기 저장한다).
+    # git에는 안 올라가는 바이너리라(.gitignore), 이 경로가 없으면 _load_model()이
+    # "학습 안 된 분류기"로 간주해 combined_score에 안 넣는다(TROUBLESHOOTING.md
+    # 2026-11-28) — 누구나 저장소를 받은 직후엔 이 디렉터리가 없는 게 기본 상태다.
+    CODEBERT_FINETUNED_PATH: str = str(
+        Path(__file__).resolve().parent / "services" / "ai" / "models" / "malicious-code-classifier"
+    )
 
     # Logging
     LOG_LEVEL: str = "INFO"

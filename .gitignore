@@ -57,3 +57,6 @@ protos/*_pb2_grpc.py
 
 # 계정/CI 리포팅 SQLite DB (RFC: mypage 기능)
 backend/data/
+
+# 파인튜닝된 모델 체크포인트 (수백MB 바이너리 — git에 안 올림, train_classifier.py로 재생성)
+backend/app/services/ai/models/

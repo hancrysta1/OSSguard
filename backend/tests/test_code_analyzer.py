@@ -1,11 +1,15 @@
-"""analyze_code_patterns()가 CodeBERT(학습 안 된 분류기) 없이 결정론적으로 동작하는지 검증.
+"""analyze_code_patterns()가 CodeBERT 없이 결정론적으로 동작하는지, analyze_code_snippet()이
+파인튜닝된 체크포인트가 없을 때 안전하게 "unavailable"로 빠지는지 검증.
 
 실제 버그: microsoft/codebert-base에 악성/정상 분류기 헤더가 없어서
 AutoModelForSequenceClassification이 그 부분만 매번 랜덤으로 새로 초기화했다. 같은
 코드를 여러 번 분석해도 매번 다른 confidence가 나왔다(TROUBLESHOOTING.md 2026-11-28).
+이후 training/train_classifier.py로 실제 파인튜닝했지만, 라벨 데이터가 36개뿐이라
+held-out recall이 0.5에 그쳐 combined_score에는 아직 안 넣는다(같은 문서, 2026-11-28
+두 번째 항목).
 """
 
-from app.services.ai.code_analyzer import analyze_code_patterns
+from app.services.ai.code_analyzer import analyze_code_patterns, analyze_code_snippet
 
 
 def test_combined_score_has_no_ai_component():
@@ -38,3 +42,16 @@ def test_dangerous_pattern_is_flagged():
     result = analyze_code_patterns("eval(user_input)")
     assert "eval" in result["flags"]
     assert result["pattern_score"] > 0
+
+
+def test_analyze_code_snippet_falls_back_safely_without_finetuned_checkpoint(monkeypatch):
+    # 체크포인트 디렉터리(.gitignore 대상 — 로컬에서 train_classifier.py를 돌려야 생김)가
+    # 없는 환경(CI, 새로 클론한 저장소 등)에서는 randomly-initialized 헤더로 되돌아가지
+    # 않고 안전하게 "unavailable"을 돌려줘야 한다.
+    monkeypatch.setattr("app.config.settings.CODEBERT_FINETUNED_PATH", "/no/such/path")
+    import app.services.ai.code_analyzer as mod
+    monkeypatch.setattr(mod, "_model", None)
+    monkeypatch.setattr(mod, "_tokenizer", None)
+
+    result = analyze_code_snippet("os.system('ls')")
+    assert result == {"malicious": False, "confidence": 0.0, "method": "unavailable"}
