@@ -1,4 +1,8 @@
-"""AI-powered code analysis combining CodeBERT, entropy analysis, and pattern matching."""
+"""Code analysis combining entropy analysis and pattern matching.
+
+CodeBERT(analyze_code_snippet)는 분류기 헤더가 파인튜닝되지 않아 analyze_code_patterns()의
+점수에는 포함하지 않는다 — 함수 자체의 docstring과 TROUBLESHOOTING.md 2026-11-28 참고.
+"""
 
 import math
 from collections import Counter
@@ -73,15 +77,18 @@ def calculate_entropy(text: str) -> float:
 
 
 def analyze_code_patterns(code: str) -> dict:
-    """Combined analysis: pattern matching + entropy + CodeBERT.
+    """Combined analysis: pattern matching + entropy.
 
-    Returns a combined confidence score and detailed breakdown.
+    CodeBERT(analyze_code_snippet)는 일부러 안 쓴다 — microsoft/codebert-base에는
+    악성/정상 2-클래스 분류기 헤더가 없어서, AutoModelForSequenceClassification이
+    매번 그 부분만 랜덤으로 새로 초기화한다(파인튜닝한 적 없음). 같은 입력을 여러 번
+    돌려도 매번 다른 confidence가 나오는 걸 확인했다(TROUBLESHOOTING.md 2026-11-28)
+    — 라벨 데이터로 파인튜닝해 분류기를 실제로 학습시키기 전까지는 점수에서 뺀다.
     """
     result = {
         "combined_score": 0.0,
         "pattern_score": 0.0,
         "entropy_score": 0.0,
-        "ai_score": 0.0,
         "flags": [],
         "entropy": 0.0,
     }
@@ -119,23 +126,11 @@ def analyze_code_patterns(code: str) -> dict:
     else:
         result["entropy_score"] = 0.0
 
-    # 3. CodeBERT analysis (if available)
-    ai_result = analyze_code_snippet(code)
-    if ai_result.get("method") == "codebert":
-        result["ai_score"] = ai_result["confidence"]
-    else:
-        result["ai_score"] = 0.0
-
-    # Combined score: weighted average
-    weights = {"pattern": 0.4, "entropy": 0.2, "ai": 0.4}
-    if ai_result.get("method") != "codebert":
-        # If no AI model, redistribute weight
-        weights = {"pattern": 0.6, "entropy": 0.4, "ai": 0.0}
-
+    # Combined score: weighted average (패턴 60% + 엔트로피 40%, CodeBERT 미사용)
+    weights = {"pattern": 0.6, "entropy": 0.4}
     result["combined_score"] = round(
         weights["pattern"] * result["pattern_score"]
-        + weights["entropy"] * result["entropy_score"]
-        + weights["ai"] * result["ai_score"],
+        + weights["entropy"] * result["entropy_score"],
         4,
     )
 
