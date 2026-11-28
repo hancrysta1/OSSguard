@@ -50,6 +50,16 @@ OAuth App에 콜백 URL을 여러 개 등록할 수 있는지가 확실치 않�
 필드로 auth.py의 콜백이 분기해서 처리한다. 그래서 GitHub OAuth App 설정에는 콜백
 URL을 **딱 하나만** 등록하면 된다.
 
+## 자동 연동에 필요한 스코프가 `public_repo` 하나가 아니다
+
+실제로 공개 레포에 처음 자동 연동을 시도했을 때 `.github/workflows/ossguard.yml`
+커밋이 404로 실패했다. 원인은 GitHub 공식 문서 — Contents API로
+`.github/workflows/` 아래 파일을 쓰려면 `repo`(또는 `public_repo`) 쓰기 권한과
+**별개로 `workflow` 스코프가 추가로 필요하다**고 명시돼 있다. 처음에는
+`public_repo`만 요청해서 이 조건을 못 채웠던 것 — `scope=public_repo workflow`로
+고쳤다(`github_repos.py`의 `_SCOPE`). 사용자가 이미 `public_repo`만으로 한 번
+동의했더라도, 스코프가 늘어났으니 GitHub가 동의 화면을 다시 보여준다 — 정상 동작.
+
 ## 스프링부트(Maven/Gradle) 같은 Java 프로젝트에도 쓸 수 있는가
 
 된다 — License Gate는 Syft 기반 SBOM이라 Java/Maven/Gradle을 포함해 생태계를 안

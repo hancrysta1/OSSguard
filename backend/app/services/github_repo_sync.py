@@ -126,6 +126,16 @@ jobs:
 {typosquat_step}"""
 
 
+def _raise_with_body(resp: httpx.Response) -> None:
+    """httpx의 기본 raise_for_status() 메시지는 상태 코드와 URL만 담아서, GitHub가
+    `message` 필드로 알려주는 진짜 원인(예: 권한 부족, 브랜치 없음)이 로그에 안 남는다 —
+    실제로 이것 때문에 "자동 연동 실패"의 원인을 못 찾은 적이 있어 바로 응답 본문을
+    합쳐서 올린다."""
+    if resp.is_success:
+        return
+    raise RuntimeError(f"{resp.status_code} {resp.request.url} — {resp.text[:500]}")
+
+
 def _encrypt_secret(public_key_b64: str, secret_value: str) -> str:
     """GitHub Actions Secrets API가 요구하는 libsodium sealed box 암호화
     (https://docs.github.com/en/rest/actions/secrets 참고) — 평문 토큰을 레포에
@@ -144,7 +154,7 @@ def push_ci_secret(token: str, full_name: str, raw_ci_token: str) -> None:
         headers=_headers(token),
         timeout=15,
     )
-    key_resp.raise_for_status()
+    _raise_with_body(key_resp)
     key_data = key_resp.json()
 
     encrypted_value = _encrypt_secret(key_data["key"], raw_ci_token)
@@ -154,7 +164,7 @@ def push_ci_secret(token: str, full_name: str, raw_ci_token: str) -> None:
         json={"encrypted_value": encrypted_value, "key_id": key_data["key_id"]},
         timeout=15,
     )
-    put_resp.raise_for_status()
+    _raise_with_body(put_resp)
 
 
 def commit_workflow_file(token: str, full_name: str) -> None:
@@ -187,4 +197,4 @@ def commit_workflow_file(token: str, full_name: str) -> None:
         json=body,
         timeout=15,
     )
-    put_resp.raise_for_status()
+    _raise_with_body(put_resp)

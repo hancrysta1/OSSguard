@@ -72,7 +72,9 @@ def test_picker_login_returns_public_repo_scope_url(client):
     _link_github(client)
     resp = client.get("/github-repos/picker/login", headers=client.auth_headers)
     assert resp.status_code == 200
-    assert "scope=public_repo" in resp.json()["authorization_url"]
+    # workflow 스코프 없이는 .github/workflows/ 아래 파일 커밋이 404로 실패한다
+    # (실제로 겪은 버그, TROUBLESHOOTING.md 2026-11-28) — public_repo만으론 안 됨.
+    assert "scope=public_repo%20workflow" in resp.json()["authorization_url"]
 
 
 def test_callback_rejects_missing_state(monkeypatch):
@@ -102,7 +104,7 @@ def test_auto_connect_login_allows_public_repo(client, monkeypatch):
         "/github-repos/auto-connect/login", json={"full_name": "someone/public-repo"}, headers=client.auth_headers
     )
     assert resp.status_code == 200
-    assert "scope=public_repo" in resp.json()["authorization_url"]
+    assert "scope=public_repo%20workflow" in resp.json()["authorization_url"]
 
 
 def test_picker_and_auto_connect_login_share_the_same_redirect_uri(client, monkeypatch):

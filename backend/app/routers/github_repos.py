@@ -26,7 +26,7 @@ from app.config import settings
 from app.db.database import get_db
 from app.db.models import ConnectedRepo, User
 from app.routers.auth import _active_github_link, _authorize_url
-from app.routers.repos import create_connected_repo
+from app.routers.repos import get_or_reconnect_repo
 from app.schemas.github_repos import AutoConnectLoginIn, GithubLoginUrlOut, GithubRepoOut, RepoPickerOut
 from app.services import github_repo_sync as gh
 from app.utils.auth import get_current_user
@@ -38,7 +38,11 @@ router = APIRouter(prefix="/github-repos", tags=["github-repos"])
 
 _STATE_TTL_SECONDS = 300
 _PICKER_RESULT_TTL_SECONDS = 300  # 브라우저 리다이렉트 왕복 + 프론트 렌더링이면 충분
-_SCOPE = "public_repo"
+# GitHub Contents API는 .github/workflows/ 아래 파일을 쓰려면 `workflow` 스코프가
+# 별도로 더 필요하다고 명시한다(repo 쓰기 권한과는 별개 — docs.github.com/en/rest/
+# repos/contents#create-or-update-file-contents) — 실제로 public_repo만 요청했을 때
+# 워크플로 파일 커밋이 404로 실패하는 걸로 확인함(TROUBLESHOOTING.md 2026-11-28).
+_SCOPE = "public_repo workflow"
 
 
 def _require_github_link(user: User, db: Session) -> None:
@@ -128,7 +132,9 @@ def handle_auto_connect_callback(db: Session, user_id: int, full_name: str, toke
 
     user = db.get(User, user_id)
     try:
-        repo, raw_ci_token = create_connected_repo(db, user, full_name)
+        # 재시도에도 안전하게: 이전 시도가 DB 등록까진 됐는데 그 다음에 실패했으면
+        # "이미 연결됨" 409로 막지 않고 토큰만 새로 발급해서 그대로 이어간다.
+        repo, raw_ci_token = get_or_reconnect_repo(db, user, full_name)
         gh.push_ci_secret(token, full_name, raw_ci_token)
         gh.commit_workflow_file(token, full_name)
     except HTTPException:

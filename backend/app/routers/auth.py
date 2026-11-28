@@ -1,6 +1,7 @@
 import json
 import secrets
 from datetime import datetime
+from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -158,7 +159,9 @@ async def totp_disable(body: TotpDisableIn, user: User = Depends(get_current_use
 def _authorize_url(state: str, scope: str | None = None) -> str:
     params = f"client_id={settings.GITHUB_CLIENT_ID}&redirect_uri={settings.GITHUB_REDIRECT_URI}&state={state}"
     if scope:
-        params += f"&scope={scope}"
+        # scope는 공백으로 구분된 여러 값("public_repo workflow")일 수 있어서 그대로
+        # 이어붙이면 URL에 리터럴 공백이 들어간다 — quote()로 %20 인코딩.
+        params += f"&scope={quote(scope)}"
     return f"https://github.com/login/oauth/authorize?{params}"
 
 

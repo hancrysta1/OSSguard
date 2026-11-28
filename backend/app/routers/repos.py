@@ -79,6 +79,27 @@ def create_connected_repo(db: Session, user: User, full_name: str) -> tuple[Conn
     return repo, raw_token
 
 
+def get_or_reconnect_repo(db: Session, user: User, full_name: str) -> tuple[ConnectedRepo, str]:
+    """자동 연동 재시도용: 이전 시도가 DB 등록까진 성공했는데 그 다음 단계(시크릿 푸시,
+    워크플로 커밋)에서 실패했으면, `create_connected_repo`의 "이미 연결됨" 409로 막히지
+    않고 기존 레코드의 토큰만 새로 발급해서 그대로 재시도할 수 있게 한다."""
+    existing = (
+        db.query(ConnectedRepo)
+        .filter(ConnectedRepo.user_id == user.id, ConnectedRepo.full_name == full_name, ConnectedRepo.revoked_at.is_(None))
+        .first()
+    )
+    if not existing:
+        return create_connected_repo(db, user, full_name)
+
+    raw_token = generate_ci_token()
+    existing.token_hash = hash_ci_token(raw_token)
+    existing.token_prefix = raw_token[:9]
+    existing.expires_at = _new_expiry()
+    db.commit()
+    log.info("repo_reconnect_token_rotated", user_id=user.id, full_name=full_name)
+    return existing, raw_token
+
+
 @router.post("", response_model=RepoTokenOut)
 async def connect_repo(
     body: RepoConnectIn,
