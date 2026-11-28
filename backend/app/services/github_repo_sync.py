@@ -18,6 +18,31 @@ from app.config import settings
 _WORKFLOW_PATH = ".github/workflows/ossguard.yml"
 _SECRET_NAME = "OSSGUARD_CI_TOKEN"
 
+# typosquat-guard CLI는 여기 없는 파일을 넘기면 `open()`이 FileNotFoundError를 던지고
+# 그대로 exit 2로 끝난다(오류를 무시하고 건너뛰지 않음, 실측 확인) — 그래서 "모든
+# 생태계 파일을 다 나열해두면 안전하다"가 아니라, **실제로 그 레포 루트에 있는 파일만**
+# 넘겨야 한다. 이 목록은 typosquat-guard/src/ossguard_typosquat_guard/parsers.py의
+# collect_dependencies()가 인식하는 파일명과 정확히 맞춘다.
+_KNOWN_DEPENDENCY_FILES = [
+    "requirements.txt", "pyproject.toml", "package.json",
+    "pom.xml", "build.gradle", "build.gradle.kts",
+]
+
+
+def detect_dependency_files(full_name: str, token: str | None = None) -> list[str]:
+    """레포 루트에 실제로 있는, typosquat-guard가 아는 의존성 파일만 골라낸다
+    (Spring Boot/Maven/Gradle 레포엔 pom.xml/build.gradle만 있고 requirements.txt
+    같은 건 당연히 없다 — 그걸 넘겼다간 CI가 그 자리에서 실패한다)."""
+    resp = httpx.get(
+        f"https://api.github.com/repos/{full_name}/contents/",
+        headers=_headers(token) if token else {"Accept": "application/vnd.github+json"},
+        timeout=15,
+    )
+    if resp.status_code != 200:
+        return []
+    names = {item.get("name") for item in resp.json() if isinstance(item, dict)}
+    return [f for f in _KNOWN_DEPENDENCY_FILES if f in names]
+
 
 def _headers(token: str) -> dict:
     return {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
@@ -56,10 +81,29 @@ def get_repo_visibility(full_name: str) -> bool:
     return resp.status_code == 200 and not resp.json().get("private", True)
 
 
-def build_workflow_yaml(ci_token_placeholder: str = f"${{{{ secrets.{_SECRET_NAME} }}}}") -> str:
+def build_workflow_yaml(
+    files: list[str] | None = None,
+    ci_token_placeholder: str = f"${{{{ secrets.{_SECRET_NAME} }}}}",
+) -> str:
     """안내문(수동)과 자동 커밋(자동) 양쪽이 같은 템플릿을 쓴다 — 둘이 달라지면
-    "안내문대로 했는데 자동 연동이랑 다르다"는 혼란이 생기기 때문."""
+    "안내문대로 했는데 자동 연동이랑 다르다"는 혼란이 생기기 때문.
+
+    License Gate는 Syft 기반 SBOM이라 생태계를 안 가린다(Java/Maven/Gradle 포함) —
+    항상 포함. Typosquat Guard는 `files`가 실제로 있을 때만 포함한다 — 빈 리스트로
+    억지로 돌리면 (위 _KNOWN_DEPENDENCY_FILES 주석대로) CI가 그 자리에서 실패한다."""
     report_url = f"{settings.PUBLIC_API_URL}/ingest/snapshot"
+    typosquat_step = (
+        f"""
+      - name: Typosquat Guard
+        uses: hancrysta1/OSSguard/typosquat-guard@main
+        with:
+          files: {" ".join(files)}
+          report-url: {report_url}
+          report-token: {ci_token_placeholder}
+"""
+        if files
+        else ""
+    )
     return f"""name: OSSGuard Check
 
 on:
@@ -79,14 +123,7 @@ jobs:
           target: .
           report-url: {report_url}
           report-token: {ci_token_placeholder}
-
-      - name: Typosquat Guard
-        uses: hancrysta1/OSSguard/typosquat-guard@main
-        with:
-          files: requirements.txt pyproject.toml package.json
-          report-url: {report_url}
-          report-token: {ci_token_placeholder}
-"""
+{typosquat_step}"""
 
 
 def _encrypt_secret(public_key_b64: str, secret_value: str) -> str:
@@ -121,7 +158,11 @@ def push_ci_secret(token: str, full_name: str, raw_ci_token: str) -> None:
 
 
 def commit_workflow_file(token: str, full_name: str) -> None:
-    yaml_content = build_workflow_yaml()
+    # 자동 연동 시점에 레포 루트를 실제로 읽어 어느 의존성 파일이 있는지 보고 YAML을
+    # 맞춘다(Spring Boot/Maven 레포면 pom.xml, Node면 package.json 등) — 하드코딩한
+    # 생태계 하나로 억지로 끼워 넣지 않는다.
+    files = detect_dependency_files(full_name, token)
+    yaml_content = build_workflow_yaml(files)
     content_b64 = base64.b64encode(yaml_content.encode("utf-8")).decode("utf-8")
 
     # 같은 경로에 이미 파일이 있으면(재연동 등) GitHub Contents API가 `sha`를 요구한다 —

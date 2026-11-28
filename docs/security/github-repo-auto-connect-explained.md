@@ -41,6 +41,24 @@ Redis에도 원본 토큰을 남기지 않는다. 대신 Redis에 남기는 건 
 수동으로 CI를 설정하는 사용자는 `public_repo` 스코프를 아예 요구받지 않는다 — 안 쓸
 권한을 미리 요구하지 않는다는 뜻.
 
+## 스프링부트(Maven/Gradle) 같은 Java 프로젝트에도 쓸 수 있는가
+
+된다 — License Gate는 Syft 기반 SBOM이라 Java/Maven/Gradle을 포함해 생태계를 안
+가리고, Typosquat Guard도 처음부터 `pom.xml`/`build.gradle`을 지원하도록 만들었다
+(typosquat-guard의 Maven 파서).
+
+다만 처음 구현에서 생성하던 워크플로 YAML이 `files:`를 `requirements.txt
+pyproject.toml package.json`로 고정해놔서, 그대로 스프링부트 레포에 썼으면 CI가
+실패했을 것이다 — typosquat-guard CLI는 목록에 없는 파일을 만나면 **조용히 건너뛰지
+않고 그 자리에서 종료 코드 2로 끝난다**(실측 확인). 그래서:
+
+- **자동 연동(공개 레포)**: 커밋하는 순간 레포 루트를 실제로 읽어서 있는 파일만
+  `files:`에 넣는다 — 하나도 없으면 Typosquat Guard 스텝 자체를 아예 생성하지 않는다
+  (License Gate만 돈다).
+- **수동 안내(비공개 레포)**: 레포 내용을 읽을 권한이 없어서 자동 감지가 안 되니,
+  사용자가 "Python/Node", "Java(Maven)", "Java(Gradle)", "타이포스쿼팅 생략" 중
+  직접 고르게 한다.
+
 ## 날짜 집계는 왜 "서버는 UTC로 저장, 프론트는 KST로 집계"인가
 
 `ScanSnapshot.ran_at`은 `datetime.utcnow()`로 저장된다(바꾸지 않았다) — 서버 저장은

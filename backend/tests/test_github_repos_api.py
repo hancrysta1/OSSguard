@@ -96,9 +96,30 @@ def test_auto_connect_login_allows_public_repo(client, monkeypatch):
     assert "scope=public_repo" in resp.json()["authorization_url"]
 
 
-def test_build_workflow_yaml_references_both_actions_and_ingest_url():
-    yaml_text = gh.build_workflow_yaml()
+def test_build_workflow_yaml_includes_typosquat_guard_when_files_given():
+    yaml_text = gh.build_workflow_yaml(["pom.xml"])
     assert "hancrysta1/OSSguard@main" in yaml_text
     assert "hancrysta1/OSSguard/typosquat-guard@main" in yaml_text
+    assert "files: pom.xml" in yaml_text
     assert "/ingest/snapshot" in yaml_text
     assert "secrets.OSSGUARD_CI_TOKEN" in yaml_text
+
+
+def test_build_workflow_yaml_skips_typosquat_guard_when_no_files_detected():
+    # 의존성 파일을 하나도 못 찾았는데 아무거나 넘기면 typosquat-guard CLI가
+    # FileNotFoundError로 바로 실패한다(실제 CI가 그 자리에서 깨짐) — 그래서 못 찾았을
+    # 땐 그 스텝 자체를 아예 안 넣어야 한다.
+    yaml_text = gh.build_workflow_yaml([])
+    assert "hancrysta1/OSSguard@main" in yaml_text
+    assert "typosquat-guard" not in yaml_text
+
+
+def test_detect_dependency_files_only_returns_known_names(monkeypatch):
+    class FakeResp:
+        status_code = 200
+
+        def json(self):
+            return [{"name": "pom.xml"}, {"name": "README.md"}, {"name": "src"}]
+
+    monkeypatch.setattr(gh.httpx, "get", lambda *a, **k: FakeResp())
+    assert gh.detect_dependency_files("someone/spring-boot-app") == ["pom.xml"]
