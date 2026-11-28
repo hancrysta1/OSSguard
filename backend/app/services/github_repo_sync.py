@@ -58,6 +58,32 @@ def get_repo_visibility(full_name: str) -> bool:
     return resp.status_code == 200 and not resp.json().get("private", True)
 
 
+def get_latest_run_id(token: str, full_name: str) -> int | None:
+    """그 레포에서 가장 최근에 실행된 워크플로의 run id. GitHub API가 최신순으로
+    돌려주므로 1개만 요청한다. 실행 기록이 아예 없으면(워크플로를 아직 한 번도
+    안 돌려봤으면) None — 그러면 재실행할 대상 자체가 없다."""
+    resp = httpx.get(
+        f"https://api.github.com/repos/{full_name}/actions/runs",
+        headers=_headers(token),
+        params={"per_page": 1},
+        timeout=15,
+    )
+    _raise_with_body(resp)
+    runs = resp.json().get("workflow_runs") or []
+    return runs[0]["id"] if runs else None
+
+
+def rerun_workflow(token: str, full_name: str, run_id: int) -> None:
+    """GitHub가 그 run의 모든 잡을 처음부터 다시 돈다. 이미 진행 중인 run을
+    재실행하면 GitHub가 403을 돌려준다 — 그대로 올려서 호출부가 구분하게 둔다."""
+    resp = httpx.post(
+        f"https://api.github.com/repos/{full_name}/actions/runs/{run_id}/rerun",
+        headers=_headers(token),
+        timeout=15,
+    )
+    _raise_with_body(resp)
+
+
 def build_workflow_yaml(ci_token_placeholder: str = f"${{{{ secrets.{_SECRET_NAME} }}}}") -> str:
     """안내문(수동)과 자동 커밋(자동) 양쪽이 같은 템플릿을 쓴다 — 둘이 달라지면
     "안내문대로 했는데 자동 연동이랑 다르다"는 혼란이 생기기 때문.

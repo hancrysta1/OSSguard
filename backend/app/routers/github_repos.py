@@ -79,6 +79,26 @@ async def auto_connect_login(
     return GithubLoginUrlOut(authorization_url=_authorize_url(state, scope=_SCOPE))
 
 
+@router.post("/rerun/login", response_model=GithubLoginUrlOut)
+async def rerun_login(
+    body: AutoConnectLoginIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    _require_github_link(user, db)
+    # 자동 연동과 같은 이유로 공개 레포만 지원한다 — private 레포에 쓰기 작업(여기선
+    # 워크플로 재실행)을 하려면 범위가 훨씬 넓은 `repo` 스코프가 필요한데, 그 정도
+    # 권한까지 요구할 가치가 없다고 판단한 기존 원칙을 그대로 따른다.
+    if not gh.get_repo_visibility(body.full_name):
+        raise HTTPException(status_code=403, detail="워크플로 재실행은 공개(public) 레포에서만 지원합니다")
+
+    state = secrets.token_urlsafe(16)
+    redis_client.set(
+        f"oauth_state:{state}",
+        json.dumps({"purpose": "rerun", "user_id": user.id, "full_name": body.full_name}),
+        ex=_STATE_TTL_SECONDS,
+    )
+    return GithubLoginUrlOut(authorization_url=_authorize_url(state, scope=_SCOPE))
+
+
 def handle_picker_callback(db: Session, user_id: int, token: str) -> RedirectResponse:
     """auth.py의 `/auth/github/callback`이 state.purpose == "picker"일 때 호출한다."""
     github_repos = gh.list_user_repos(token)
@@ -146,6 +166,27 @@ def handle_auto_connect_callback(db: Session, user_id: int, full_name: str, toke
     return RedirectResponse(
         f"{settings.FRONTEND_URL}/mypage?view=settings&auto_connect=success&repo={full_name}"
     )
+
+
+def handle_rerun_callback(db: Session, user_id: int, full_name: str, token: str) -> RedirectResponse:
+    """auth.py의 `/auth/github/callback`이 state.purpose == "rerun"일 때 호출한다.
+    캘린더가 있는 메인 마이페이지(설정 탭이 아님)로 돌려보낸다 — 이 기능을 쓰는
+    사람은 거기서 스캔 기록을 보고 있었을 거라서."""
+
+    def _fail(reason: str) -> RedirectResponse:
+        log.error("github_rerun_failed", user_id=user_id, full_name=full_name, reason=reason)
+        return RedirectResponse(f"{settings.FRONTEND_URL}/mypage?rerun=failed&repo={full_name}")
+
+    try:
+        run_id = gh.get_latest_run_id(token, full_name)
+        if run_id is None:
+            return _fail("no_runs_found")
+        gh.rerun_workflow(token, full_name, run_id)
+    except Exception as e:
+        return _fail(str(e))
+
+    log.info("github_rerun_success", user_id=user_id, full_name=full_name, run_id=run_id)
+    return RedirectResponse(f"{settings.FRONTEND_URL}/mypage?rerun=success&repo={full_name}")
 
 
 @router.get("/picker/{result_id}", response_model=RepoPickerOut)

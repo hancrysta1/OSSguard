@@ -193,7 +193,7 @@ async def github_callback(code: str, state: str, db: Session = Depends(get_db)):
     # 일치해야 승인되므로, 사용자가 등록할 콜백 URL을 여러 개로 늘리지 않으려는 것.
     # github_repos.py를 모듈 최상단에서 import하면 순환 참조가 생겨(그 모듈이 이
     # 모듈의 _active_github_link를 가져다 쓴다) 함수 안에서 지연 import한다.
-    from app.routers.github_repos import handle_auto_connect_callback, handle_picker_callback
+    from app.routers.github_repos import handle_auto_connect_callback, handle_picker_callback, handle_rerun_callback
 
     state_key = f"oauth_state:{state}"
     raw_state = redis_client.get(state_key)
@@ -224,6 +224,8 @@ async def github_callback(code: str, state: str, db: Session = Depends(get_db)):
             return handle_picker_callback(db, user_id, github_token)
         if pending["purpose"] == "auto_connect":
             return handle_auto_connect_callback(db, user_id, pending["full_name"], github_token)
+        if pending["purpose"] == "rerun":
+            return handle_rerun_callback(db, user_id, pending["full_name"], github_token)
 
         # purpose == "identity" — 이 토큰은 /user 조회 1회에만 쓰고 저장하지 않는다.
         user_resp = await client.get(

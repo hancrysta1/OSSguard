@@ -107,6 +107,25 @@ def test_auto_connect_login_allows_public_repo(client, monkeypatch):
     assert "scope=public_repo%20workflow" in resp.json()["authorization_url"]
 
 
+def test_rerun_login_rejects_private_repo(client, monkeypatch):
+    _link_github(client)
+    monkeypatch.setattr(gh, "get_repo_visibility", lambda full_name: False)
+    resp = client.post(
+        "/github-repos/rerun/login", json={"full_name": "someone/private-repo"}, headers=client.auth_headers
+    )
+    assert resp.status_code == 403
+
+
+def test_rerun_login_allows_public_repo(client, monkeypatch):
+    _link_github(client)
+    monkeypatch.setattr(gh, "get_repo_visibility", lambda full_name: True)
+    resp = client.post(
+        "/github-repos/rerun/login", json={"full_name": "someone/public-repo"}, headers=client.auth_headers
+    )
+    assert resp.status_code == 200
+    assert "scope=public_repo%20workflow" in resp.json()["authorization_url"]
+
+
 def test_picker_and_auto_connect_login_share_the_same_redirect_uri(client, monkeypatch):
     # GitHub OAuth App의 Authorization callback URL은 정확히 일치해야 승인된다 —
     # 두 흐름이 다른 redirect_uri를 보내면 사용자가 콜백 URL을 2개 등록해야 하고,
@@ -161,3 +180,43 @@ def test_build_workflow_yaml_does_not_need_ecosystem_detection():
     yaml_text = gh.build_workflow_yaml()
     assert "docker run" in yaml_text
     assert "/workspace" in yaml_text
+
+
+def test_get_latest_run_id_returns_most_recent_run(monkeypatch):
+    class FakeResp:
+        status_code = 200
+        is_success = True
+
+        def json(self):
+            return {"workflow_runs": [{"id": 999}]}
+
+    monkeypatch.setattr(gh.httpx, "get", lambda *a, **k: FakeResp())
+    assert gh.get_latest_run_id("tok", "someone/repo") == 999
+
+
+def test_get_latest_run_id_returns_none_when_no_runs_exist(monkeypatch):
+    class FakeResp:
+        status_code = 200
+        is_success = True
+
+        def json(self):
+            return {"workflow_runs": []}
+
+    monkeypatch.setattr(gh.httpx, "get", lambda *a, **k: FakeResp())
+    assert gh.get_latest_run_id("tok", "someone/repo") is None
+
+
+def test_rerun_workflow_raises_with_github_error_body_on_failure(monkeypatch):
+    # 이미 진행 중인 run을 재실행하면 GitHub가 403을 돌려준다 — httpx의 기본
+    # raise_for_status() 메시지는 상태 코드만 담아서 진짜 원인이 로그에 안 남는다.
+    class FakeResp:
+        status_code = 403
+        is_success = False
+        text = "Cannot rerun a workflow while it is still in progress"
+
+        class request:
+            url = "https://api.github.com/repos/someone/repo/actions/runs/1/rerun"
+
+    monkeypatch.setattr(gh.httpx, "post", lambda *a, **k: FakeResp())
+    with pytest.raises(RuntimeError, match="in progress"):
+        gh.rerun_workflow("tok", "someone/repo", 1)

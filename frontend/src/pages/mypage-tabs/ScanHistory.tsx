@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import styled from "styled-components";
+import toast from "react-hot-toast";
 import { CalendarMonthDto, ConnectedRepoDto, ScanSnapshotDetailDto, ScanSnapshotDto, Verdict } from "../../types/mypage";
 import MonthCalendar from "../../components/mypage/MonthCalendar";
 import { githubAvatarUrl } from "../../utils/github";
@@ -9,6 +10,7 @@ import RemediationPanel from "../../components/mypage/RemediationPanel";
 import { GithubLinkDto } from "../../types/auth";
 import { getSnapshotDetail, getSnapshots } from "../../services/mypage";
 import { listRepos } from "../../services/repos";
+import { getRerunLoginUrl } from "../../services/githubRepos";
 
 const SubTabBar = styled.div`
   display: flex;
@@ -35,6 +37,25 @@ const PickerLabel = styled.div`
   font-size: 0.85rem;
   color: ${({ theme }) => theme.colors.textSecondary};
   margin-bottom: 0.5rem;
+`;
+
+const SelectedRepoBar = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+`;
+
+const RerunButton = styled.button`
+  padding: 0.4rem 0.9rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  background: ${({ theme }) => theme.colors.surface};
+  cursor: pointer;
+  &:hover { border-color: ${({ theme }) => theme.colors.primary}; color: ${({ theme }) => theme.colors.primary}; }
+  &:disabled { opacity: 0.5; cursor: not-allowed; }
 `;
 
 // 카드 3개 높이 정도에서 스크롤 시작 — 레포가 늘어나도 레이아웃이 안 무너지게
@@ -198,8 +219,26 @@ export default function ScanHistory() {
   const [repos, setRepos] = useState<ConnectedRepoDto[]>([]);
   const [snapshots, setSnapshots] = useState<ScanSnapshotDto[]>([]);
   const [loadingSnapshots, setLoadingSnapshots] = useState(false);
+  const [rerunning, setRerunning] = useState(false);
 
   const showCalendar = subTab === "explore" || (!!githubLink && selectedRepoId !== null);
+
+  useEffect(() => {
+    // GitHub 동의 화면을 거쳐 재실행을 끝내고 돌아오면 쿼리에 결과가 붙어 있다
+    // (handle_rerun_callback, github_repos.py) — 설정 탭이 아니라 여기(캘린더가
+    // 있는 메인 마이페이지)로 돌려보낸다.
+    const params = new URLSearchParams(window.location.search);
+    const rerun = params.get("rerun");
+    const repoParam = params.get("repo");
+    if (rerun === "success") {
+      toast.success(`${repoParam} 워크플로 재실행 요청됨 — GitHub Actions에서 진행 상황을 확인하세요`);
+    } else if (rerun === "failed") {
+      toast.error(`${repoParam} 재실행 실패 — 공개 레포인지, 실행 기록이 있는지 확인하세요`);
+    }
+    if (rerun) {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
 
   useEffect(() => {
     if (subTab !== "connected" || !githubLink) return;
@@ -237,6 +276,18 @@ export default function ScanHistory() {
   const selectRepo = (repoId: number) => {
     setSelectedRepoId(repoId);
     setSelectedDate(null);
+  };
+
+  const handleRerun = async (fullName: string) => {
+    setRerunning(true);
+    try {
+      const url = await getRerunLoginUrl(fullName);
+      window.location.href = url;
+    } catch {
+      // 실패 토스트는 axios 인터셉터가 백엔드의 실제 detail(예: "공개 레포에서만
+      // 지원합니다")로 이미 띄운다 — 여기서 또 띄우면 중복이라 생략.
+      setRerunning(false);
+    }
   };
 
   const changeMonth = (delta: number) => {
@@ -287,7 +338,25 @@ export default function ScanHistory() {
               {selectedRepoId === null && repos.length > 0 && <p>레포를 선택하면 달력이 표시됩니다.</p>}
             </PickerSection>
           )}
-          {selectedRepoId !== null && <RemediationPanel repoId={selectedRepoId} />}
+          {selectedRepoId !== null && (
+            <>
+              <SelectedRepoBar>
+                <PickerLabel style={{ marginBottom: 0 }}>
+                  {repos.find((r) => r.id === selectedRepoId)?.full_name}
+                </PickerLabel>
+                <RerunButton
+                  disabled={rerunning}
+                  onClick={() => {
+                    const repo = repos.find((r) => r.id === selectedRepoId);
+                    if (repo) handleRerun(repo.full_name);
+                  }}
+                >
+                  {rerunning ? "요청 중..." : "워크플로 재실행"}
+                </RerunButton>
+              </SelectedRepoBar>
+              <RemediationPanel repoId={selectedRepoId} />
+            </>
+          )}
         </>
       )}
 
