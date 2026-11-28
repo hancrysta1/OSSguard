@@ -7,6 +7,7 @@ import { LoadingSkeleton } from "../../components/common/LoadingSkeleton";
 import GithubLinkSection from "../../components/mypage/GithubLinkSection";
 import RepoPicker from "../../components/mypage/RepoPicker";
 import CiSetupGuide from "../../components/mypage/CiSetupGuide";
+import RepoConnectChoice from "../../components/mypage/RepoConnectChoice";
 import TotpSection from "../../components/mypage/TotpSection";
 import { GithubLinkDto } from "../../types/auth";
 import { formatKst } from "../../utils/kst";
@@ -107,7 +108,6 @@ function expiryNode(expiresAt: string | null) {
 export default function ConnectedRepos() {
   const [repos, setRepos] = useState<ConnectedRepoDto[] | null>(null);
   const [fullName, setFullName] = useState("");
-  const [submitting, setSubmitting] = useState(false);
   // 토큰만 덜렁 보여주면 "이걸로 뭘 하라는 건지 모르겠다"는 혼란이 생긴다 — 항상
   // CiSetupGuide(시크릿 등록 + 워크플로 YAML 2단계)와 같이 보여준다.
   const [newTokenFor, setNewTokenFor] = useState<{ fullName: string; ciToken: string } | null>(null);
@@ -126,19 +126,11 @@ export default function ConnectedRepos() {
     fetchRepos();
   }, []);
 
-  const handleConnect = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!fullName.trim()) return;
-    setSubmitting(true);
-    try {
-      const result = await connectRepo(fullName.trim());
-      setNewTokenFor({ fullName: result.full_name, ciToken: result.ci_token });
-      setFullName("");
-      toast.success(`${result.full_name} 연결됨`);
-      await fetchRepos();
-    } finally {
-      setSubmitting(false);
-    }
+  const handleManualReady = (ciToken: string) => {
+    setNewTokenFor({ fullName: fullName.trim(), ciToken });
+    toast.success(`${fullName.trim()} 연결됨`);
+    setFullName("");
+    fetchRepos();
   };
 
   const handleRotate = async (repo: ConnectedRepoDto) => {
@@ -190,16 +182,16 @@ export default function ConnectedRepos() {
           <RepoPicker />
 
           <Meta style={{ marginBottom: "0.5rem" }}>또는 직접 owner/repo 입력:</Meta>
-          <Form onSubmit={handleConnect}>
+          <Form onSubmit={(e) => e.preventDefault()}>
             <Input
               placeholder="owner/repo"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
             />
-            <Button type="submit" disabled={submitting}>
-              {submitting ? "연결 중..." : "레포 연결"}
-            </Button>
           </Form>
+          {fullName.trim() && (
+            <RepoConnectChoice fullName={fullName.trim()} allowAuto onManualReady={handleManualReady} />
+          )}
 
           {repos.length === 0 && <p>아직 연결된 레포가 없습니다.</p>}
 

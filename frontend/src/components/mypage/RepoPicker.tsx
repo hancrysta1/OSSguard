@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import styled from "styled-components";
 import toast from "react-hot-toast";
 import { API_BASE_URL } from "../../config/env";
-import { connectRepo } from "../../services/repos";
-import { getAutoConnectLoginUrl, getRepoPickerLoginUrl, getRepoPickerResult } from "../../services/githubRepos";
+import { getRepoPickerLoginUrl, getRepoPickerResult } from "../../services/githubRepos";
 import { GithubRepoDto } from "../../types/mypage";
 import CiSetupGuide from "./CiSetupGuide";
+import RepoConnectChoice from "./RepoConnectChoice";
 
 const Box = styled.div`
   margin-bottom: 1.5rem;
@@ -62,17 +62,6 @@ const ConnStatus = styled.span<{ $connected: boolean }>`
   color: ${({ $connected, theme }) => ($connected ? theme.colors.success : theme.colors.error)};
 `;
 
-const SmallButton = styled.button`
-  padding: 0.35rem 0.8rem;
-  font-size: 0.8rem;
-  font-weight: 600;
-  border-radius: 6px;
-  cursor: pointer;
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  background: ${({ theme }) => theme.colors.surface};
-  &:disabled { opacity: 0.5; cursor: not-allowed; }
-`;
-
 export default function RepoPicker() {
   const [repos, setRepos] = useState<GithubRepoDto[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -111,24 +100,6 @@ export default function RepoPicker() {
     }
   };
 
-  const handleAutoConnect = async (fullName: string) => {
-    try {
-      const url = await getAutoConnectLoginUrl(fullName);
-      window.location.href = url;
-    } catch {
-      toast.error("자동 연동을 시작하지 못했습니다");
-    }
-  };
-
-  const handleManualGuide = async (fullName: string) => {
-    try {
-      const result = await connectRepo(fullName);
-      setGuideFor({ fullName, ciToken: result.ci_token });
-    } catch {
-      // connectRepo가 이미 409 등 에러 토스트를 띄워준다(api.ts 인터셉터)
-    }
-  };
-
   return (
     <Box>
       <LoadButton onClick={handleLoadRepos} disabled={loading}>
@@ -144,13 +115,14 @@ export default function RepoPicker() {
                 <Name>{repo.full_name}</Name>
                 <Badge $tone={repo.private ? "private" : "public"}>{repo.private ? "Private" : "Public"}</Badge>
                 <ConnStatus $connected={repo.ci_connected}>{repo.ci_connected ? "연결 O" : "연결 X"}</ConnStatus>
-                {!repo.ci_connected && !repo.private && (
-                  <SmallButton onClick={() => handleAutoConnect(repo.full_name)}>자동으로 CI에 추가</SmallButton>
-                )}
-                {!repo.ci_connected && (
-                  <SmallButton onClick={() => handleManualGuide(repo.full_name)}>수동 설정 안내</SmallButton>
-                )}
               </RowHead>
+              {!repo.ci_connected && (
+                <RepoConnectChoice
+                  fullName={repo.full_name}
+                  allowAuto={!repo.private}
+                  onManualReady={(ciToken) => setGuideFor({ fullName: repo.full_name, ciToken })}
+                />
+              )}
               {guideFor?.fullName === repo.full_name && (
                 <CiSetupGuide
                   fullName={repo.full_name}
