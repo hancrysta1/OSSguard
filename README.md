@@ -113,6 +113,11 @@
 | 악성코드 탐지 (벤치마크) | Precision | 83.3% | **90.9%** |
 | 악성코드 탐지 (Flask 실적용) | 오탐 | 11건 | **2건 (81.8% 제거)** |
 | 분석 성능 (Flask) | 총 소요시간 | 11분 42초 | **~3분 30초 (70% 단축)** |
+| 라이선스 판정 정확도 | REVIEW 판정 시 `review_count` | 0건(판정과 불일치) | **실제 사유 건수와 일치** |
+| 라이선스 예외(waiver) 거버넌스 | 만료일 없는 예외 | 영구 적용 | **사유·만료일 필수 + 90일 상한 + 14일 사전 경고** |
+| Sandbox Worker 격리 통제 | `--cap-drop=ALL` 미적용 시 raw socket 생성 | 성공 | **차단(`PermissionError`)** |
+| GitHub CI 연동 | 외부 레포 자동 연동(실제 공개 레포 검증) | 기능 없음 | **버튼 한 번으로 CI 설정 커밋 + 리포트 수신** |
+| 조치 트래킹 | 발견된 문제의 신규/해결/진행 중 분류 | 기능 없음(스캔 결과만 나열) | **연속 스캔 비교로 분류 + 미해결 경과일 계산** |
 
 <br>
 
@@ -217,6 +222,40 @@ csv, json 파일로 내려받기도 가능하다.
 - 캐시 조회를 `_get_analysis_data()` 한 곳으로 모으고, PyPI/npm 캐시(`store_task:{name}`)를 함께 조회하도록 확장하였다.
 - AI 서비스 3개(`risk_scorer`·`summarizer`·`vulnerability_prioritizer`)를 수정하는 대신, 경계에서 한 번 변환하는 `_normalize_pypi_data()`로 Trivy·SBOM 원본을 GitHub 분석 구조에 맞추었다.
 - 프론트엔드는 `/analysis?package=` 로 들어온 대상을 읽지 못하고 있어, `url`이 없으면 `package` 파라미터를 사용하도록 수정하였다.
+
+### 핵심 탐지 로직의 독립 패키지화 (typosquat-guard · license-gate)
+> [typosquat-guard/README.md](typosquat-guard/README.md)
+
+- 타이포스쿼팅 탐지(PyPI/npm/Maven/NuGet 4개 생태계)와 라이선스 반입 정책 판정을 OSSGuard 백엔드 코드베이스에서 독립 Python 패키지(`ossguard-typosquat-guard`, `ossguard-license-gate`)로 분리하였다 — OSSGuard를 쓰지 않는 다른 프로젝트의 CI에도 `pip install`이나 `docker pull` 한 줄로 그대로 가져다 쓸 수 있다.
+- 백엔드는 이 패키지를 의존성으로 가져와 재노출(re-export)하는 얇은 래퍼로 바뀌어, 알고리즘을 고치면 운영 서비스와 CI 게이트가 동시에 같은 코드로 바뀐다.
+- 각 패키지에 Dockerfile + GitHub Actions composite action(`action.yml`)을 추가하고 GHCR에 이미지를 퍼블리시해, GitHub Actions가 아닌 CI(GitLab CI/Jenkins)에서도 쓸 수 있게 하였다.
+
+### 외부 레포 CI/CD 연동 — GitHub 레포 자동/수동 연동
+> [docs/security/github-repo-auto-connect-explained.md](docs/security/github-repo-auto-connect-explained.md)
+
+**이게 무슨 기능인가 (쉬운 설명)**: 다른 레포의 CI에서 `ossguard-license-gate`/`ossguard-typosquat-guard`를 돌리면, 그 결과가 OSSGuard 마이페이지로 올라와서 날짜별로 조회할 수 있다. 즉 "외부 레포 CI 연동"과 "웹에서 기록 보기"는 하나로 이어진 같은 기능이다 — CI가 검사하고 보고하면, 웹이 그 보고를 쌓아서 날짜·레포별로 보여준다.
+
+- **1단계 (CI가 막는가)**: `license-gate`/`typosquat-guard` CLI는 반입 금지 항목을 찾으면 종료 코드 `1`을 낸다. GitHub Actions는 `continue-on-error`가 없는 한 그 스텝이 실패하면 워크플로 전체를 "실패"로 표시한다 — 여기까지는 자동이다. **다만 그 실패가 실제로 "머지를 막는다"가 되려면, 레포에 브랜치 보호 규칙("이 체크 통과해야 머지 가능")이 별도로 설정돼 있어야 한다** — private 레포는 GitHub Pro가 있어야 이 규칙을 쓸 수 있다(무료 플랜은 못 씀). 즉 CI 실패 표시와 "실제 머지 차단"은 별개이고, 뒤의 것은 레포 설정에 달려 있다.
+- **2단계 (웹에서 보는가)**: 같은 CLI 호출이 `OSSGUARD_REPORT_URL`/`OSSGUARD_REPORT_TOKEN`으로 결과를 OSSGuard의 `/ingest/snapshot`에도 보낸다(막혔는지와 무관하게, 리포팅은 부가 기능이라 실패해도 CI 결과에는 영향 없음). 마이페이지에서 날짜를 클릭하면 그날 쌓인 스캔 기록이 보이고, 기록을 한 번 더 클릭하면 그 스캔이 실제로 무엇을 발견했는지(어떤 라이선스/어떤 패키지)가 원본 그대로 나온다. 레포를 고르면 "조치 트래킹" 패널이 같은 문제가 지난 스캔에도 있었는지, 새로 생겼는지, 해결됐는지를 보여준다.
+- 레포 목록 조회·공개 레포 자동 연동(버튼 한 번으로 CI 워크플로 커밋 + GitHub Actions Secrets 등록, PyNaCl sealed box 암호화)·비공개 레포 수동 안내(토큰 + YAML)를 제공한다. GitHub access token은 저장하지 않는다 — 매 호출마다 새로 교환하고 함수 호출 범위를 벗어나면 버린다.
+- 신원 연결(스코프 없음)과 레포 자동 연동(`public_repo`+`workflow` 스코프)의 OAuth 동의 범위를 점진적으로 분리하되, 콜백 URL은 GitHub OAuth App 설정에 1개만 등록하면 되도록 통합하였다.
+- 실제 공개 레포 + 실제 GitHub 계정으로 끝까지 연동을 시도하며 발견한 버그 4건(OAuth 콜백 URL 분산, `workflow` 스코프 누락으로 커밋 404 실패, DB 유니크 제약으로 연결 해제 후 재연결 불가, Java/Maven/Gradle 레포 CI 100% 실패 위험)을 전부 수정하였다 — 설계 문서나 단위 테스트로는 드러나지 않고 실제 연동을 끝까지 돌려야만 보이는 문제들이었다.
+- 이 전체 흐름(OAuth 자동 연동, GitHub Actions Secrets/워크플로 커밋)은 GitHub 전용이다. Jenkins·GitLab CI처럼 GitHub Actions가 아닌 CI는 "버튼 한 번" 자동 연동은 못 쓰지만, CLI를 그 CI 작업 안에서 그냥 실행하고 `OSSGUARD_REPORT_URL`/`OSSGUARD_REPORT_TOKEN` 환경변수만 넣어주면 리포팅과 마이페이지 조회는 동일하게 된다 — CI 시스템과 무관하게 동작하도록 CLI와 리포팅을 분리해 설계했기 때문이다(typosquat-guard/README.md의 "CI 시스템별 연동", license-gate/README.md의 "Docker 이미지로 쓰기" 참고).
+
+### 동적 분석 — Sandbox Worker (RFC-0002)
+> [docs/security/sandbox-worker-explained.md](docs/security/sandbox-worker-explained.md) · [docs/RFC-0002-sandbox-worker.md](docs/RFC-0002-sandbox-worker.md)
+
+- SCA(CVE 대조)는 "이미 신고된 취약점"만 찾기 때문에, 오늘 올라온 타이포스쿼팅·악성 패키지는 CVE가 없어 그대로 통과한다는 구조적 공백을 메우기 위해, 패키지를 Docker 격리 환경에서 실제로 설치해보고 설치 스크립트의 행동(네트워크 시도/민감 경로 접근/셸 실행)을 관찰하는 동적 분석을 추가하였다.
+- `--network none` + `--cap-drop=ALL` + 리소스 제한(`--memory`/`--pids-limit`) 격리 통제를 가정이 아니라 실제 공격(연결 시도, anti-forensics용 로그 삭제, 포크 폭탄, 메모리 폭탄, raw socket 생성)으로 침투 테스트해 전부 차단을 확인하였다.
+- 정적 분석(YARA/LLM)이 의심 신호를 준 패키지만 동적 분석으로 올리는 계층적 에스컬레이션 구조로, 모든 패키지에 매번 돌리지 않는다.
+
+### 오픈소스 반입 거버넌스 — SBOM 품질 점수 & 라이선스 예외 규율
+> [docs/security/sbom-vex-insights.md](docs/security/sbom-vex-insights.md) · [docs/security/cicd-sca-insights.md](docs/security/cicd-sca-insights.md)
+
+- "SBOM이 있다/없다"가 아니라 "그 SBOM이 얼마나 믿을 만한가"를 보도록, 패키지 단위 필드 충족률(버전/라이선스/PURL/체크섬/공급자)과 2026 CISA 최소 요소 문서 메타데이터(포맷·도구·생성 맥락)를 집계하는 SBOM 품질 점수를 추가하였다. 미구현인 서명(author signature)은 거짓으로 채우지 않고 `null`로 명시한다.
+- 라이선스 예외(waiver)에 사유·만료일을 필수로 강제하고, 만료일은 오늘로부터 90일 상한, 14일 안쪽으로 다가오면 사전 경고를 띄우도록 하였다 — 기존에는 만료일이 없으면 영구히 적용되는 상태였다.
+- 외부 SBOM/VEX·CI-CD SCA 리서치를 반영하기 전에 핵심 날짜·수치(CISA 발표일, EU CRA 규제 일정)를 공식 소스로 독립 재검증하였고, 이 저장소의 실제 기록으로 확인 안 되는 구체적 수치는 반영하지 않았다.
+- SCA는 보통 "스캔"에서 끝나고 "그 발견이 조치됐는지"는 별도 트래킹이 필요하다는 공백을 메우기 위해, 연결된 레포의 같은 체크 종류(라이선스/타이포스쿼팅) 연속 스캔을 비교해 신규/해결/진행 중(+미해결 경과일)으로 분류하는 조치 트래킹(`/mypage/remediation`)을 추가하였다. 표시용으로 20개까지 잘리는 라이선스 미판별 목록처럼 신뢰할 수 없는 신호는 일부러 트래킹 대상에서 제외하였다.
 
 <br>
 
