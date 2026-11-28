@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """ossguard-typosquat-guard — 의존성 파일의 패키지명이 타이포스쿼팅 의심인지 검사해 CI 머지를 게이트한다.
 
-requirements.txt / pyproject.toml / package.json 중 어떤 조합이든 그대로 넘기면 된다
-(OSSGuard 종속 없음).
+requirements.txt / pyproject.toml / package.json / pom.xml / build.gradle[.kts] 중
+어떤 조합이든 그대로 넘기면 된다(OSSGuard 종속 없음). 파일명으로 생태계를 판단해서
+PyPI/npm 평평한 이름과 Maven groupId:artifactId 좌표를 각각 맞는 탐지기로 검사한다.
 
 사용법:
     ossguard-typosquat-guard requirements.txt
-    ossguard-typosquat-guard pyproject.toml package.json
+    ossguard-typosquat-guard pyproject.toml package.json pom.xml
     ossguard-typosquat-guard --allow my-pkg --allow other-pkg requirements.txt
 
 OSSGUARD_REPORT_URL / OSSGUARD_REPORT_TOKEN 환경변수가 있으면 결과를 그 URL로도 보고한다.
@@ -27,19 +28,23 @@ import sys
 
 from . import __version__
 from .detector import detect_typosquatting
-from .parsers import TOMLDecodeError, collect_packages
+from .maven import detect_maven_typosquatting
+from .parsers import TOMLDecodeError, XMLParseError, collect_dependencies
 from .report import report_snapshot
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="의존성 타이포스쿼팅 게이트")
-    parser.add_argument("files", nargs="+", help="requirements.txt / pyproject.toml / package.json")
+    parser.add_argument(
+        "files", nargs="+",
+        help="requirements.txt / pyproject.toml / package.json / pom.xml / build.gradle[.kts]",
+    )
     parser.add_argument(
         "--allow",
         action="append",
         default=[],
         metavar="NAME",
-        help="의심으로 잡혔지만 정상임이 확인된 패키지 (반복 지정 가능)",
+        help="의심으로 잡혔지만 정상임이 확인된 패키지/좌표 (반복 지정 가능)",
     )
     args = parser.parse_args(argv)
 
@@ -49,18 +54,19 @@ def main(argv: list[str] | None = None) -> int:
 
     for path in args.files:
         try:
-            packages = collect_packages(path)
-        except (OSError, ValueError, json.JSONDecodeError, TOMLDecodeError) as e:
+            ecosystem, packages = collect_dependencies(path)
+        except (OSError, ValueError, json.JSONDecodeError, TOMLDecodeError, XMLParseError) as e:
             print(f"[오류] {path}: {e}", file=sys.stderr)
             return 2
 
         total += len(packages)
         print(f"{path} — 패키지 {len(packages)}개 검사")
 
+        detect = detect_maven_typosquatting if ecosystem == "maven" else detect_typosquatting
         for name in packages:
             if name.lower() in allowed:
                 continue
-            is_typo, official = detect_typosquatting(name)
+            is_typo, official = detect(name)
             if is_typo:
                 findings.append({"file": path, "package": name, "official_package": official})
 

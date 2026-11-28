@@ -1,8 +1,7 @@
 #!/bin/sh
 # 마운트된 프로젝트에서 의존성 파일을 찾아 바로 ossguard-typosquat-guard에 넘긴다.
-# 어떤 프레임워크인지 몰라도 되게, 흔한 의존성 파일 3종(requirements*.txt / pyproject.toml /
-# package.json)을 자동으로 찾는다 — Spring(Maven/Gradle)처럼 이 3종이 없는 프로젝트는
-# 이 도구가 아는 패키지 이름(PyPI/npm) 자체가 없어 자동 탐색으로도 못 찾는다(README 참고).
+# 어떤 프레임워크인지 몰라도 되게, 흔한 의존성 파일(requirements*.txt / pyproject.toml /
+# package.json / pom.xml / build.gradle[.kts])을 자동으로 찾는다.
 set -e
 
 TARGET="${OSSGUARD_SCAN_TARGET:-/workspace}"
@@ -14,15 +13,17 @@ if [ -n "$OSSGUARD_SCAN_FILES" ]; then
 else
   set --
   for f in $(find "$TARGET" -maxdepth 3 -type f \
-      \( -name "requirements*.txt" -o -name "pyproject.toml" -o -name "package.json" \) \
-      -not -path "*/node_modules/*" -not -path "*/.venv/*" 2>/dev/null); do
+      \( -name "requirements*.txt" -o -name "pyproject.toml" -o -name "package.json" \
+         -o -name "pom.xml" -o -name "build.gradle" -o -name "build.gradle.kts" \) \
+      -not -path "*/node_modules/*" -not -path "*/.venv/*" -not -path "*/target/*" \
+      -not -path "*/.gradle/*" -not -path "*/build/*" 2>/dev/null); do
     set -- "$@" "$f"
   done
 fi
 
 if [ "$#" -eq 0 ]; then
-  echo "[오류] 검사할 의존성 파일을 찾지 못했습니다 ($TARGET 아래 requirements*.txt / pyproject.toml / package.json 없음)" >&2
-  echo "[안내] Maven/Gradle(pom.xml, build.gradle) 등 다른 생태계는 아직 지원하지 않습니다." >&2
+  echo "[오류] 검사할 의존성 파일을 찾지 못했습니다 ($TARGET 아래 requirements*.txt / pyproject.toml /" >&2
+  echo "       package.json / pom.xml / build.gradle[.kts] 없음)" >&2
   exit 2
 fi
 

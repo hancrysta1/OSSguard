@@ -92,13 +92,22 @@ def _has_char_insertion(s1: str, s2: str) -> bool:
     return True
 
 
-def detect_typosquatting(package_name: str) -> tuple[bool, str | None]:
+def detect_typosquatting(
+    package_name: str, official_packages: set[str] | None = None
+) -> tuple[bool, str | None]:
+    """`official_packages`를 생략하면 PyPI/npm 상위 목록(OFFICIAL_PACKAGES)을 쓴다.
+
+    다른 생태계(예: Maven groupId:artifactId)도 이름이 한 문자열로 표현되면 같은
+    편집거리/글자삽입/교환/유사도 로직을 그대로 재사용할 수 있다 — maven.py가 이렇게
+    official_packages만 바꿔서 쓴다.
+    """
+    packages = official_packages if official_packages is not None else OFFICIAL_PACKAGES
     name = package_name.lower().strip()
 
-    if name in {p.lower() for p in OFFICIAL_PACKAGES}:
+    if name in {p.lower() for p in packages}:
         return False, None
 
-    for official in OFFICIAL_PACKAGES:
+    for official in packages:
         off = official.lower()
 
         # 1. 글자 하나 추가/삭제 (browser-cookie3 → browser-cookies3)
