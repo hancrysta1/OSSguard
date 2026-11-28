@@ -238,6 +238,8 @@ def github_analysis_task(self, github_url: str):
         _publish_progress(task_id, "ai", "running", 90, "Calculating risk score...")
         security_overview = summarize_security_analysis(sca_data, sbom_data, requirements_path)
 
+        from app.services.sbom_quality import score_sbom_quality
+
         analysis_result = {
             "repository": repository_name,
             "analysis_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -251,6 +253,7 @@ def github_analysis_task(self, github_url: str):
             "dependency_confusion_analysis": dep_confusion_results,
             "malicious_code_analysis": malicious_results,
             "yara_analysis": yara_results,
+            "sbom_quality": score_sbom_quality(sbom_data),
         }
 
         # Calculate risk score
@@ -393,8 +396,11 @@ def package_analysis_task(self, package_manager: str, package_name: str, package
 
         elapsed = round(time.time() - start_time, 2)
 
+        from app.services.sbom_quality import score_sbom_quality
+
         analysis_result = {
             "sbom": sbom_data,
+            "sbom_quality": score_sbom_quality(sbom_data["sbom_data"]),
             "sca": sca_data,
             "malicious_code": malicious_results,
             "typosquatting": [],
