@@ -52,15 +52,12 @@ async def list_repos(user: User = Depends(get_current_user), db: Session = Depen
     return result
 
 
-@router.post("", response_model=RepoTokenOut)
-async def connect_repo(
-    body: RepoConnectIn,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
+def create_connected_repo(db: Session, user: User, full_name: str) -> tuple[ConnectedRepo, str]:
+    """`ConnectedRepo` + CI 토큰 발급 로직 — 수동 연결(`connect_repo`)과 GitHub 자동 연동
+    (`github_repos.py`)이 같은 규칙을 쓰도록 공유한다."""
     exists = (
         db.query(ConnectedRepo)
-        .filter(ConnectedRepo.user_id == user.id, ConnectedRepo.full_name == body.full_name)
+        .filter(ConnectedRepo.user_id == user.id, ConnectedRepo.full_name == full_name)
         .first()
     )
     if exists:
@@ -70,7 +67,7 @@ async def connect_repo(
     expires_at = _new_expiry()
     repo = ConnectedRepo(
         user_id=user.id,
-        full_name=body.full_name,
+        full_name=full_name,
         token_hash=hash_ci_token(raw_token),
         token_prefix=raw_token[:9],  # "ossg_xxxx"
         expires_at=expires_at,
@@ -78,9 +75,18 @@ async def connect_repo(
     db.add(repo)
     db.commit()
     db.refresh(repo)
+    log.info("repo_connected", user_id=user.id, full_name=full_name)
+    return repo, raw_token
 
-    log.info("repo_connected", user_id=user.id, full_name=body.full_name)
-    return RepoTokenOut(id=repo.id, full_name=repo.full_name, ci_token=raw_token, expires_at=expires_at)
+
+@router.post("", response_model=RepoTokenOut)
+async def connect_repo(
+    body: RepoConnectIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    repo, raw_token = create_connected_repo(db, user, body.full_name)
+    return RepoTokenOut(id=repo.id, full_name=repo.full_name, ci_token=raw_token, expires_at=repo.expires_at)
 
 
 @router.post("/{repo_id}/rotate-token", response_model=RepoTokenOut)

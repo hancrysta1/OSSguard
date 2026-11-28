@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.utils.logging import setup_logging, get_logger
-from app.routers import github, pypi_npm, ws, repos, ingest, mypage, auth
+from app.routers import github, pypi_npm, ws, repos, ingest, mypage, auth, github_repos
 from app.routers.ai import router as ai_router
 from app.db.database import init_db
 
@@ -43,6 +43,7 @@ app.include_router(repos.router)
 app.include_router(ingest.router)
 app.include_router(mypage.router)
 app.include_router(auth.router)
+app.include_router(github_repos.router)
 
 
 @app.get("/health")

@@ -5,8 +5,10 @@ import { connectRepo, disconnectRepo, listRepos, rotateToken } from "../../servi
 import { ConnectedRepoDto, Verdict } from "../../types/mypage";
 import { LoadingSkeleton } from "../../components/common/LoadingSkeleton";
 import GithubLinkSection from "../../components/mypage/GithubLinkSection";
+import RepoPicker from "../../components/mypage/RepoPicker";
 import TotpSection from "../../components/mypage/TotpSection";
 import { GithubLinkDto } from "../../types/auth";
+import { formatKst } from "../../utils/kst";
 
 // 설정 페이지 느낌으로 — 레포마다 카드를 따로 두지 않고 하나의 리스트 박스 안에 구분선으로 나눈다
 const List = styled.div`
@@ -182,6 +184,9 @@ export default function ConnectedRepos() {
             </TokenBanner>
           )}
 
+          <RepoPicker />
+
+          <Meta style={{ marginBottom: "0.5rem" }}>또는 직접 owner/repo 입력:</Meta>
           <Form onSubmit={handleConnect}>
             <Input
               placeholder="owner/repo"
@@ -207,7 +212,7 @@ export default function ConnectedRepos() {
                         {repo.revoked_at && " · 연결 해제됨"}
                         {!repo.revoked_at && expiryNode(repo.expires_at)}
                         {repo.last_scan_at && !repo.revoked_at && (
-                          <> · 마지막 스캔: {new Date(repo.last_scan_at).toLocaleString("ko-KR")} ({VERDICT_LABEL[repo.last_verdict!]})</>
+                          <> · 마지막 스캔: {formatKst(repo.last_scan_at)} ({VERDICT_LABEL[repo.last_verdict!]})</>
                         )}
                       </Meta>
                     </div>

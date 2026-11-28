@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import styled from "styled-components";
-import { Verdict } from "../../types/mypage";
+import { CalendarMonthDto, ConnectedRepoDto, ScanSnapshotDetailDto, ScanSnapshotDto, Verdict } from "../../types/mypage";
 import MonthCalendar from "../../components/mypage/MonthCalendar";
-import { DEMO_REPOS, demoAggregateCalendarFor, demoAggregateSnapshotsFor, demoCalendarFor, demoSnapshotsFor } from "./demoData";
 import { githubAvatarUrl } from "../../utils/github";
+import { formatKst, paddedUtcDateRangeForKstMonth, toKstDateKey } from "../../utils/kst";
 import GithubLinkSection from "../../components/mypage/GithubLinkSection";
 import { GithubLinkDto } from "../../types/auth";
+import { getSnapshotDetail, getSnapshots } from "../../services/mypage";
+import { listRepos } from "../../services/repos";
 
 const SubTabBar = styled.div`
   display: flex;
@@ -71,12 +73,12 @@ const RepoName = styled.span`
   font-size: 0.92rem;
 `;
 
-const VerdictDot = styled.span<{ $verdict: Verdict }>`
+const VerdictDot = styled.span<{ $verdict: Verdict | null }>`
   width: 10px;
   height: 10px;
   border-radius: 50%;
   background: ${({ $verdict, theme }) =>
-    $verdict === "PASS" ? theme.colors.success : $verdict === "REVIEW" ? theme.colors.medium : theme.colors.error};
+    $verdict === "PASS" ? theme.colors.success : $verdict === "REVIEW" ? theme.colors.medium : $verdict === "BLOCK" ? theme.colors.error : theme.colors.border};
 `;
 
 const Layout = styled.div`
@@ -160,6 +162,27 @@ function today() {
   return { year: d.getFullYear(), month: d.getMonth() + 1 };
 }
 
+const VERDICT_RANK: Record<Verdict, number> = { PASS: 0, REVIEW: 1, BLOCK: 2 };
+
+// 서버는 ran_at을 UTC로 저장한다 — 날짜별로 묶는 기준(KST)은 여기서만 적용한다
+// (utils/kst.ts). 패딩된 범위로 받아온 스냅샷 중 "진짜 이 KST 달"에 속하는 것만 추린다.
+function buildKstCalendar(snapshots: ScanSnapshotDto[], year: number, month: number): CalendarMonthDto {
+  const prefix = `${year}-${String(month).padStart(2, "0")}`;
+  const result: CalendarMonthDto = {};
+  for (const snap of snapshots) {
+    const key = toKstDateKey(snap.ran_at);
+    if (!key.startsWith(prefix)) continue;
+    const prev = result[key];
+    result[key] = prev
+      ? {
+          count: prev.count + 1,
+          worst_verdict: VERDICT_RANK[snap.verdict] > VERDICT_RANK[prev.worst_verdict] ? snap.verdict : prev.worst_verdict,
+        }
+      : { count: 1, worst_verdict: snap.verdict };
+  }
+  return result;
+}
+
 export default function ScanHistory() {
   const [subTab, setSubTab] = useState<SubTab>("explore");
   // "Repo 연결(CI/CD)" 탭은 레포를 직접 고르기 전까진 어떤 레포의 달력인지가 없으니
@@ -168,24 +191,46 @@ export default function ScanHistory() {
   const [{ year, month }, setYearMonth] = useState(today());
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [openSnapshotId, setOpenSnapshotId] = useState<number | null>(null);
+  const [openSnapshotDetail, setOpenSnapshotDetail] = useState<ScanSnapshotDetailDto | null>(null);
   // null = 아직 조회 중. CI/CD 연동(레포 연결)은 GitHub 계정이 연결되어 있어야 들어갈 수 있다.
   const [githubLink, setGithubLink] = useState<GithubLinkDto | null | undefined>(undefined);
+  const [repos, setRepos] = useState<ConnectedRepoDto[]>([]);
+  const [snapshots, setSnapshots] = useState<ScanSnapshotDto[]>([]);
+  const [loadingSnapshots, setLoadingSnapshots] = useState(false);
 
   const showCalendar = subTab === "explore" || (!!githubLink && selectedRepoId !== null);
-  const calendar = showCalendar
-    ? subTab === "connected" && selectedRepoId !== null
-      ? demoCalendarFor(selectedRepoId, year, month)
-      : demoAggregateCalendarFor(year, month)
-    : {};
-  const snapshots = selectedDate
-    ? subTab === "connected" && selectedRepoId !== null
-      ? demoSnapshotsFor(selectedRepoId, selectedDate)
-      : demoAggregateSnapshotsFor(selectedDate)
-    : null;
+
+  useEffect(() => {
+    if (subTab !== "connected" || !githubLink) return;
+    listRepos()
+      .then(setRepos)
+      .catch(() => setRepos([]));
+  }, [subTab, githubLink]);
+
+  useEffect(() => {
+    if (!showCalendar) {
+      setSnapshots([]);
+      return;
+    }
+    const { start, end } = paddedUtcDateRangeForKstMonth(year, month);
+    const repoId = subTab === "connected" ? selectedRepoId ?? undefined : undefined;
+    setLoadingSnapshots(true);
+    getSnapshots({ start, end, repoId })
+      .then(setSnapshots)
+      .catch(() => setSnapshots([]))
+      .finally(() => setLoadingSnapshots(false));
+  }, [showCalendar, year, month, subTab, selectedRepoId]);
+
+  const calendar = useMemo(() => buildKstCalendar(snapshots, year, month), [snapshots, year, month]);
+  const daySnapshots = useMemo(
+    () => (selectedDate ? snapshots.filter((s) => toKstDateKey(s.ran_at) === selectedDate) : null),
+    [snapshots, selectedDate]
+  );
 
   const switchSubTab = (t: SubTab) => {
     setSubTab(t);
     setSelectedDate(null);
+    setSelectedRepoId(null);
   };
 
   const selectRepo = (repoId: number) => {
@@ -197,6 +242,19 @@ export default function ScanHistory() {
     const d = new Date(year, month - 1 + delta, 1);
     setYearMonth({ year: d.getFullYear(), month: d.getMonth() + 1 });
     setSelectedDate(null);
+  };
+
+  const toggleSnapshot = (snap: ScanSnapshotDto) => {
+    if (openSnapshotId === snap.id) {
+      setOpenSnapshotId(null);
+      setOpenSnapshotDetail(null);
+      return;
+    }
+    setOpenSnapshotId(snap.id);
+    setOpenSnapshotDetail(null);
+    getSnapshotDetail(snap.id)
+      .then(setOpenSnapshotDetail)
+      .catch(() => setOpenSnapshotDetail(null));
   };
 
   return (
@@ -214,9 +272,10 @@ export default function ScanHistory() {
           <GithubLinkSection onChange={setGithubLink} />
           {githubLink && (
             <PickerSection>
-              <PickerLabel>연결된 레포 ({DEMO_REPOS.length}개) — 하나를 선택하세요</PickerLabel>
+              <PickerLabel>연결된 레포 ({repos.length}개) — 하나를 선택하세요</PickerLabel>
+              {repos.length === 0 && <p>연결된 레포가 없습니다 — 설정 탭에서 먼저 레포를 연결하세요.</p>}
               <RepoList>
-                {DEMO_REPOS.map((repo) => (
+                {repos.map((repo) => (
                   <RepoCard key={repo.id} $active={selectedRepoId === repo.id} onClick={() => selectRepo(repo.id)}>
                     <RepoIcon src={githubAvatarUrl(repo.full_name)} alt="" />
                     <RepoName>{repo.full_name}</RepoName>
@@ -224,7 +283,7 @@ export default function ScanHistory() {
                   </RepoCard>
                 ))}
               </RepoList>
-              {selectedRepoId === null && <p>레포를 선택하면 달력이 표시됩니다.</p>}
+              {selectedRepoId === null && repos.length > 0 && <p>레포를 선택하면 달력이 표시됩니다.</p>}
             </PickerSection>
           )}
         </>
@@ -235,23 +294,24 @@ export default function ScanHistory() {
         <CalendarCard>
           <MonthNav>
             <NavBtn onClick={() => changeMonth(-1)}>{"‹"}</NavBtn>
-            <span>{year}년 {month}월</span>
+            <span>{year}년 {month}월 (KST)</span>
             <NavBtn onClick={() => changeMonth(1)}>{"›"}</NavBtn>
           </MonthNav>
           <MonthCalendar year={year} month={month} markers={calendar} selectedDate={selectedDate} onSelectDate={setSelectedDate} />
         </CalendarCard>
 
         <div>
-          {!selectedDate && <p>날짜를 선택하면 그날의 스캔 기록을 볼 수 있습니다.</p>}
-          {selectedDate && snapshots?.length === 0 && <p>{selectedDate}에는 기록이 없습니다.</p>}
-          {snapshots?.map((snap) => (
-            <SnapshotCard key={snap.id} onClick={() => setOpenSnapshotId(openSnapshotId === snap.id ? null : snap.id)}>
+          {loadingSnapshots && <p>불러오는 중...</p>}
+          {!loadingSnapshots && !selectedDate && <p>날짜를 선택하면 그날의 스캔 기록을 볼 수 있습니다.</p>}
+          {!loadingSnapshots && selectedDate && daySnapshots?.length === 0 && <p>{selectedDate}에는 기록이 없습니다.</p>}
+          {daySnapshots?.map((snap) => (
+            <SnapshotCard key={snap.id} onClick={() => toggleSnapshot(snap)}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <strong>{snap.repo_full_name}</strong>
                 <VerdictBadge $verdict={snap.verdict}>{snap.verdict}</VerdictBadge>
               </div>
               <Meta>
-                {new Date(snap.ran_at).toLocaleString("ko-KR")} · {snap.check_name}
+                {formatKst(snap.ran_at)} · {snap.check_name}
                 {snap.branch && ` · ${snap.branch}`}
                 {snap.commit_sha && ` · ${snap.commit_sha.slice(0, 7)}`}
                 {" · "}금지 {snap.banned_count}건, 검토 {snap.review_count}건
@@ -264,7 +324,9 @@ export default function ScanHistory() {
                 </Meta>
               )}
               {openSnapshotId === snap.id && (
-                <DetailBox>{JSON.stringify({ result: snap.verdict, note: "데모 데이터입니다" }, null, 2)}</DetailBox>
+                <DetailBox>
+                  {openSnapshotDetail ? JSON.stringify(openSnapshotDetail.raw_result, null, 2) : "불러오는 중..."}
+                </DetailBox>
               )}
             </SnapshotCard>
           ))}

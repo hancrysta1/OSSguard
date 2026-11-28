@@ -11,6 +11,13 @@ export interface ConnectedRepoDto {
   last_verdict: Verdict | null;
 }
 
+export interface GithubRepoDto {
+  full_name: string;
+  private: boolean;
+  html_url: string;
+  ci_connected: boolean;
+}
+
 export interface RepoTokenDto {
   id: number;
   full_name: string;

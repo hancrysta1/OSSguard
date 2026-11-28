@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     GITHUB_CLIENT_SECRET: str = ""
     GITHUB_REDIRECT_URI: str = "http://localhost:8000/auth/github/callback"
     FRONTEND_URL: str = "http://localhost:5173"
+    # 레포 CI 설정 안내문/자동 연동 워크플로가 ingest 엔드포인트를 가리킬 때 쓰는, 이
+    # 백엔드 자신의 외부에서 접근 가능한 주소. 로컬 개발에서는 CI(GitHub Actions 러너)가
+    # localhost에 못 닿으니 실제 값이 필요 없지만, 운영 배포 시엔 반드시 실제 공개
+    # 주소로 설정해야 한다.
+    PUBLIC_API_URL: str = "http://localhost:8000"
 
     # AI - Ollama
     OLLAMA_HOST: str = "http://localhost:11434"
