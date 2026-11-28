@@ -4,7 +4,7 @@ import toast from "react-hot-toast";
 import { CalendarMonthDto, ConnectedRepoDto, ScanSnapshotDetailDto, ScanSnapshotDto, Verdict } from "../../types/mypage";
 import MonthCalendar from "../../components/mypage/MonthCalendar";
 import { githubAvatarUrl } from "../../utils/github";
-import { formatKst, paddedUtcDateRangeForKstMonth, toKstDateKey } from "../../utils/kst";
+import { formatKst, paddedUtcDateRangeForKstMonth, toKstDateKey, todayKstDateKey } from "../../utils/kst";
 import GithubLinkSection from "../../components/mypage/GithubLinkSection";
 import RemediationPanel from "../../components/mypage/RemediationPanel";
 import { GithubLinkDto } from "../../types/auth";
@@ -211,7 +211,9 @@ export default function ScanHistory() {
   // null로 시작 — 고르기 전에 1번 레포 달력이 먼저 보이면 "선택했다"는 느낌이 안 산다.
   const [selectedRepoId, setSelectedRepoId] = useState<number | null>(null);
   const [{ year, month }, setYearMonth] = useState(today());
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  // 캘린더가 뜨면 처음부터 오늘 날짜가 선택돼 있게 — 매번 클릭 안 해도 바로 오늘
+  // 스캔 기록이 보인다(월 이동은 예외 — 다른 달로 넘어가면 "오늘"이 그 달에 없다).
+  const [selectedDate, setSelectedDate] = useState<string | null>(todayKstDateKey());
   const [openSnapshotId, setOpenSnapshotId] = useState<number | null>(null);
   const [openSnapshotDetail, setOpenSnapshotDetail] = useState<ScanSnapshotDetailDto | null>(null);
   // null = 아직 조회 중. CI/CD 연동(레포 연결)은 GitHub 계정이 연결되어 있어야 들어갈 수 있다.
@@ -269,13 +271,13 @@ export default function ScanHistory() {
 
   const switchSubTab = (t: SubTab) => {
     setSubTab(t);
-    setSelectedDate(null);
+    setSelectedDate(todayKstDateKey());
     setSelectedRepoId(null);
   };
 
   const selectRepo = (repoId: number) => {
     setSelectedRepoId(repoId);
-    setSelectedDate(null);
+    setSelectedDate(todayKstDateKey());
   };
 
   const handleRerun = async (fullName: string) => {

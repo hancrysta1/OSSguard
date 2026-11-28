@@ -9,6 +9,11 @@ export function toKstDateKey(isoUtc: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: KST_TIME_ZONE }).format(new Date(isoUtc));
 }
 
+/** 지금 이 순간의 KST 날짜 키 — 캘린더가 기본으로 "오늘"을 선택해둘 때 쓴다. */
+export function todayKstDateKey(): string {
+  return toKstDateKey(new Date().toISOString());
+}
+
 export function formatKst(isoUtc: string): string {
   const formatted = new Intl.DateTimeFormat("ko-KR", {
     timeZone: KST_TIME_ZONE,
