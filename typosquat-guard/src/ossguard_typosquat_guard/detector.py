@@ -118,9 +118,13 @@ def detect_typosquatting(
         if _has_char_swap(name, off):
             return True, official
 
-        # 3. 편집 거리 1~2 이내
+        # 3. 편집 거리 — 짧은 이름일수록 허용 거리를 좁힌다. 6글자 미만에서 거리 2까지
+        # 열어두면 우연히 2글자 다른 무관한 짧은 이름끼리도 걸린다(실제로 PyScada의 정상
+        # 패키지 h5py가 mypy와 거리 2라서 오탐됐다 — 짧은 문자열은 전체 길이에 비해
+        # 바뀐 글자 비율이 커서, 절대 거리 기준만으로는 특정이 약하다).
         dist = _levenshtein_distance(name, off)
-        if dist <= 2 and len(name) >= 4:
+        max_dist = 1 if len(name) < 6 else 2
+        if dist <= max_dist and len(name) >= 4:
             return True, official
 
         # 4. SequenceMatcher 유사도 (기존 방식, threshold 낮춤)
