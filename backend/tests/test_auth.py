@@ -6,6 +6,7 @@
 인메모리 대체물로 바꿔서 로직 자체만 검증한다.
 """
 
+import json
 from unittest.mock import AsyncMock, patch
 
 import pyotp
@@ -218,7 +219,7 @@ def test_github_callback_links_account_to_state_user(client):
     user_id, token = _create_user(client, email="gh3@example.com")
     from app.routers.auth import redis_client
 
-    redis_client.set("oauth_state:test-state", str(user_id), ex=60)
+    redis_client.set("oauth_state:test-state", json.dumps({"purpose": "identity", "user_id": user_id}), ex=60)
 
     with patch("httpx.AsyncClient", return_value=_mock_github_responses()):
         resp = client.get("/auth/github/callback", params={"code": "abc", "state": "test-state"})
@@ -239,7 +240,7 @@ def test_github_callback_rejects_reused_state(client):
     user_id, _ = _create_user(client, email="gh4@example.com")
     from app.routers.auth import redis_client
 
-    redis_client.set("oauth_state:one-time", str(user_id), ex=60)
+    redis_client.set("oauth_state:one-time", json.dumps({"purpose": "identity", "user_id": user_id}), ex=60)
 
     with patch("httpx.AsyncClient", return_value=_mock_github_responses()):
         client.get("/auth/github/callback", params={"code": "abc", "state": "one-time"})
@@ -253,7 +254,7 @@ def test_github_disconnect_revokes_active_link(client):
     headers = {"Authorization": f"Bearer {token}"}
     from app.routers.auth import redis_client
 
-    redis_client.set("oauth_state:disc-state", str(user_id), ex=60)
+    redis_client.set("oauth_state:disc-state", json.dumps({"purpose": "identity", "user_id": user_id}), ex=60)
     with patch("httpx.AsyncClient", return_value=_mock_github_responses()):
         client.get("/auth/github/callback", params={"code": "abc", "state": "disc-state"})
 

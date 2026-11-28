@@ -37,9 +37,18 @@ Redis에도 원본 토큰을 남기지 않는다. 대신 Redis에 남기는 건 
 신원 연결(`/auth/github/login`)은 스코프 없이(identity-only) 진행된다 — "GitHub 계정이
 연결되어 있다"는 것만 확인하는 용도라, 아무 권한도 요구하지 않는다. 레포 목록을 보거나
 자동 연동을 쓰려는 사람만 `/github-repos/picker/login`, `/github-repos/auto-connect/login`
-이라는 **별도의, 추가 동의가 필요한** 흐름을 거친다. 이렇게 나눠두면, 신원만 연결하고
-수동으로 CI를 설정하는 사용자는 `public_repo` 스코프를 아예 요구받지 않는다 — 안 쓸
-권한을 미리 요구하지 않는다는 뜻.
+이라는 **별도의, 추가 동의가 필요한(`scope=public_repo`)** 흐름을 거친다. 이렇게
+나눠두면, 신원만 연결하고 수동으로 CI를 설정하는 사용자는 `public_repo` 스코프를
+아예 요구받지 않는다 — 안 쓸 권한을 미리 요구하지 않는다는 뜻.
+
+**다만 콜백 받는 경로(redirect_uri)는 셋 다 하나(`/auth/github/callback`)로
+통일했다.** GitHub OAuth App의 "Authorization callback URL"은 보내는 `redirect_uri`가
+정확히 일치해야 승인된다 — 경로가 다르면 `redirect_uri_mismatch`로 거부된다. 한
+OAuth App에 콜백 URL을 여러 개 등록할 수 있는지가 확실치 않았고, 사용자가 처음부터
+새로 OAuth App을 만드는 상황이라 **확인 안 된 가정에 의존하지 않는 쪽**을 택했다 —
+흐름(동의 범위)은 3개로 나누되, 실제로 돌아오는 문 하나는 state에 실은 `purpose`
+필드로 auth.py의 콜백이 분기해서 처리한다. 그래서 GitHub OAuth App 설정에는 콜백
+URL을 **딱 하나만** 등록하면 된다.
 
 ## 스프링부트(Maven/Gradle) 같은 Java 프로젝트에도 쓸 수 있는가
 

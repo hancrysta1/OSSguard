@@ -1,3 +1,4 @@
+import json
 import secrets
 from datetime import datetime
 
@@ -154,6 +155,13 @@ async def totp_disable(body: TotpDisableIn, user: User = Depends(get_current_use
     return {"totp_enabled": False}
 
 
+def _authorize_url(state: str, scope: str | None = None) -> str:
+    params = f"client_id={settings.GITHUB_CLIENT_ID}&redirect_uri={settings.GITHUB_REDIRECT_URI}&state={state}"
+    if scope:
+        params += f"&scope={scope}"
+    return f"https://github.com/login/oauth/authorize?{params}"
+
+
 @router.get("/github/login", response_model=GithubLoginUrlOut)
 async def github_login(user: User = Depends(get_current_user)):
     """GitHub 계정을 '연결'하는 흐름이다 — 로그인 수단이 아니라, 이미 OSSGuard 계정으로
@@ -169,24 +177,28 @@ async def github_login(user: User = Depends(get_current_user)):
         )
 
     state = secrets.token_urlsafe(16)
-    redis_client.set(f"oauth_state:{state}", str(user.id), ex=_STATE_TTL_SECONDS)
-
-    params = (
-        f"client_id={settings.GITHUB_CLIENT_ID}"
-        f"&redirect_uri={settings.GITHUB_REDIRECT_URI}"
-        f"&state={state}"
+    redis_client.set(
+        f"oauth_state:{state}", json.dumps({"purpose": "identity", "user_id": user.id}), ex=_STATE_TTL_SECONDS
     )
-    return GithubLoginUrlOut(authorization_url=f"https://github.com/login/oauth/authorize?{params}")
+    return GithubLoginUrlOut(authorization_url=_authorize_url(state))
 
 
 @router.get("/github/callback")
 async def github_callback(code: str, state: str, db: Session = Depends(get_db)):
+    # 이 콜백 하나를 신원 연결/레포 피커/자동 연동이 다 같이 쓴다(state의 purpose로
+    # 분기) — GitHub OAuth App의 Authorization callback URL은 redirect_uri가 정확히
+    # 일치해야 승인되므로, 사용자가 등록할 콜백 URL을 여러 개로 늘리지 않으려는 것.
+    # github_repos.py를 모듈 최상단에서 import하면 순환 참조가 생겨(그 모듈이 이
+    # 모듈의 _active_github_link를 가져다 쓴다) 함수 안에서 지연 import한다.
+    from app.routers.github_repos import handle_auto_connect_callback, handle_picker_callback
+
     state_key = f"oauth_state:{state}"
-    user_id_raw = redis_client.get(state_key)
-    if not user_id_raw:
+    raw_state = redis_client.get(state_key)
+    if not raw_state:
         raise HTTPException(status_code=400, detail="state가 없거나 만료되었습니다 (CSRF 방지)")
     redis_client.delete(state_key)
-    user_id = int(user_id_raw)
+    pending = json.loads(raw_state)
+    user_id = pending["user_id"]
 
     async with httpx.AsyncClient() as client:
         token_resp = await client.post(
@@ -205,7 +217,12 @@ async def github_callback(code: str, state: str, db: Session = Depends(get_db)):
             log.error("github_oauth_token_exchange_failed", response=token_data)
             raise HTTPException(status_code=400, detail="GitHub 토큰 교환에 실패했습니다")
 
-        # 이 토큰은 /user 조회 1회에만 쓰고 저장하지 않는다.
+        if pending["purpose"] == "picker":
+            return handle_picker_callback(db, user_id, github_token)
+        if pending["purpose"] == "auto_connect":
+            return handle_auto_connect_callback(db, user_id, pending["full_name"], github_token)
+
+        # purpose == "identity" — 이 토큰은 /user 조회 1회에만 쓰고 저장하지 않는다.
         user_resp = await client.get(
             "https://api.github.com/user",
             headers={"Authorization": f"Bearer {github_token}"},

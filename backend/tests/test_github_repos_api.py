@@ -20,7 +20,12 @@ from tests.conftest import FakeRedis
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setattr("app.routers.github_repos.redis_client", FakeRedis())
+    # picker/auto-connect/login(github_repos.py)이 쓴 state를 콜백(auth.py,
+    # /auth/github/callback으로 통일됨)이 읽으므로, 두 모듈이 같은 FakeRedis
+    # 인스턴스를 봐야 한다 — 따로 만들면 한쪽에 쓴 state를 다른 쪽이 못 읽는다.
+    shared_redis = FakeRedis()
+    monkeypatch.setattr("app.routers.github_repos.redis_client", shared_redis)
+    monkeypatch.setattr("app.routers.auth.redis_client", shared_redis)
     engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(bind=engine)
     TestSession = sessionmaker(bind=engine)
@@ -70,10 +75,14 @@ def test_picker_login_returns_public_repo_scope_url(client):
     assert "scope=public_repo" in resp.json()["authorization_url"]
 
 
-def test_picker_callback_rejects_missing_state(monkeypatch):
-    monkeypatch.setattr("app.routers.github_repos.redis_client", FakeRedis())
+def test_callback_rejects_missing_state(monkeypatch):
+    # picker/login과 auto-connect/login이 콜백 경로를 신원 연결과 공유한다
+    # (/auth/github/callback) — GitHub OAuth App의 Authorization callback URL은
+    # redirect_uri가 정확히 일치해야 승인되므로, 사용자가 등록할 콜백 URL이 여러 개로
+    # 늘어나지 않게 통일했다.
+    monkeypatch.setattr("app.routers.auth.redis_client", FakeRedis())
     with TestClient(app) as c:
-        resp = c.get("/github-repos/picker/callback", params={"code": "x", "state": "no-such-state"})
+        resp = c.get("/auth/github/callback", params={"code": "x", "state": "no-such-state"})
     assert resp.status_code == 400
 
 
@@ -94,6 +103,41 @@ def test_auto_connect_login_allows_public_repo(client, monkeypatch):
     )
     assert resp.status_code == 200
     assert "scope=public_repo" in resp.json()["authorization_url"]
+
+
+def test_picker_and_auto_connect_login_share_the_same_redirect_uri(client, monkeypatch):
+    # GitHub OAuth App의 Authorization callback URL은 정확히 일치해야 승인된다 —
+    # 두 흐름이 다른 redirect_uri를 보내면 사용자가 콜백 URL을 2개 등록해야 하고,
+    # 등록 안 한 쪽은 바로 redirect_uri_mismatch로 막힌다. 그래서 반드시 같아야 한다.
+    _link_github(client)
+    monkeypatch.setattr(gh, "get_repo_visibility", lambda full_name: True)
+
+    picker_url = client.get("/github-repos/picker/login", headers=client.auth_headers).json()["authorization_url"]
+    connect_url = client.post(
+        "/github-repos/auto-connect/login", json={"full_name": "someone/public-repo"}, headers=client.auth_headers
+    ).json()["authorization_url"]
+
+    def redirect_uri_of(url: str) -> str:
+        return url.split("redirect_uri=")[1].split("&")[0]
+
+    assert redirect_uri_of(picker_url) == redirect_uri_of(connect_url)
+    assert redirect_uri_of(picker_url).endswith("/auth/github/callback")
+
+
+def test_identity_link_uses_the_same_redirect_uri_too(client, monkeypatch):
+    # 신원 연결(/auth/github/login)까지 포함해 셋 다 같은 콜백 URL을 써야
+    # GitHub OAuth App에 하나만 등록해도 전부 동작한다.
+    from app.config import settings
+
+    _link_github(client)
+    monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "fake-client-id")
+    identity_url = client.get("/auth/github/login", headers=client.auth_headers).json()["authorization_url"]
+    picker_url = client.get("/github-repos/picker/login", headers=client.auth_headers).json()["authorization_url"]
+
+    def redirect_uri_of(url: str) -> str:
+        return url.split("redirect_uri=")[1].split("&")[0]
+
+    assert redirect_uri_of(identity_url) == redirect_uri_of(picker_url)
 
 
 def test_build_workflow_yaml_includes_typosquat_guard_when_files_given():
