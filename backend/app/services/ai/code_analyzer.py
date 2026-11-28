@@ -1,13 +1,14 @@
 """Code analysis combining pattern matching, entropy analysis, and (낮은 비중의) CodeBERT.
 
-CodeBERT(analyze_code_snippet)는 `training/train_classifier.py`로 파인튜닝됐다. 1차
-데이터셋(36개)에서는 held-out recall이 0.5(절반을 놓침)라 점수에서 뺐었는데, 데이터셋을
-57개로 늘리고(특히 "네트워크 유출 없는 파괴적 동작" 패턴을 보강) best-val-F1 체크포인트
-선택을 도입한 뒤 recall 0.714/precision 0.833/F1 0.769로 개선됐다(검증 14개 기준 —
-표본이 작아 이 숫자들의 신뢰구간은 넓다). 그래서 combined_score에 다시 포함하되, 비중은
-낮게(20%) 둔다 — "완전히 못 믿을 노이즈"는 아니지만 "확정적인 판단 기준"으로 삼기엔 아직
-이르다는 뜻. 체크포인트가 없는 환경(CI, 새로 클론한 저장소)에서는 자동으로 가중치가
-패턴+엔트로피로만 재분배된다. 자세한 수치는 TROUBLESHOOTING.md 2026-11-28 참고.
+CodeBERT(analyze_code_snippet)는 `training/train_classifier.py`로 파인튜닝됐다 — 합성
+데이터셋을 36개→57개→85개로 3차에 걸쳐 늘렸다(진짜 악성코드 코퍼스는 격리 샌드박스 없이
+이 머신에 내려받지 않기로 함, TROUBLESHOOTING.md 2026-11-28 참고). 85개 기준 held-out
+성능은 recall 0.909/precision 0.667/F1 0.769 — recall은 크게 올랐지만 precision이
+떨어져 F1은 57개 때(0.7692)와 거의 같다(표본 21개라 신뢰구간도 넓다). 보안 탐지는
+놓치는 것(위양성 아닌 위음성)이 더 위험하다고 보고 recall 쪽으로 치우친 이 체크포인트를
+그대로 썼다. combined_score에는 20% 비중으로만 포함 — "완전히 못 믿을 노이즈"는 아니지만
+"확정적인 판단 기준"으로 삼기엔 아직 이르다는 뜻. 체크포인트가 없는 환경(CI, 새로 클론한
+저장소)에서는 자동으로 가중치가 패턴+엔트로피로만 재분배된다.
 """
 
 import math
@@ -95,8 +96,8 @@ def analyze_code_patterns(code: str) -> dict:
     CodeBERT는 체크포인트(`CODEBERT_FINETUNED_PATH`)가 있을 때만 쓰인다 — 없으면(새로
     클론한 저장소, CI 등) `analyze_code_snippet()`이 `method: "unavailable"`을 돌려주고
     가중치가 패턴+엔트로피로만 재분배된다. 있을 때도 20%로 낮게 둔 이유는
-    TROUBLESHOOTING.md 2026-11-28 참고 — 작은 데이터셋(57개)으로 파인튜닝해 recall이
-    아직 1.0에 못 미친다(0.714).
+    TROUBLESHOOTING.md 2026-11-28 참고 — 작은 합성 데이터셋(85개)으로 파인튜닝해
+    precision이 0.667로 낮다(recall 0.909는 높지만, 둘 다 믿을 수준은 아님).
     """
     result = {
         "combined_score": 0.0,
