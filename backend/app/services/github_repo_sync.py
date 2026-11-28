@@ -50,14 +50,6 @@ def has_ossguard_workflow(token: str, full_name: str) -> bool:
     return resp.status_code == 200
 
 
-def get_repo_visibility(full_name: str) -> bool:
-    """인증 없이도 공개 레포 여부는 바로 알 수 있다(공개 레포는 토큰 없이도 읽힘).
-    private이면 404(토큰 없이 접근 불가)로 떨어지므로, 그 자체가 "private 아니면
-    공개"를 뜻한다 — 반환값은 `is_public`."""
-    resp = httpx.get(f"https://api.github.com/repos/{full_name}", timeout=15)
-    return resp.status_code == 200 and not resp.json().get("private", True)
-
-
 def get_latest_run_id(token: str, full_name: str) -> int | None:
     """그 레포에서 가장 최근에 실행된 워크플로의 run id. GitHub API가 최신순으로
     돌려주므로 1개만 요청한다. 실행 기록이 아예 없으면(워크플로를 아직 한 번도

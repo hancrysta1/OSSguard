@@ -35,15 +35,13 @@ const Button = styled.button`
 
 interface Props {
   fullName: string;
-  // 공개 레포만 자동 연동이 되므로(public_repo+workflow 스코프가 비공개엔 못 씀),
-  // private으로 이미 알고 있으면 자동 버튼 자체를 안 보여준다. 모르는 경우(직접
-  // 타이핑)엔 true로 두고 서버가 private이면 403으로 거부 — 자동 눌렀다가 "안 된다"는
-  // 걸 바로 알 수 있어 굳이 미리 막을 필요가 없다.
+  // 공개/비공개 둘 다 자동 연동을 지원한다(repo 스코프, 2026-11-29) — 지금은 항상
+  // true로 쓰지만, 특정 상황에서 자동 버튼을 숨길 필요가 생기면 이 prop으로 끈다.
   allowAuto: boolean;
   onManualReady: (ciToken: string) => void;
 }
 
-// 자동 연동(공개 레포만, 버튼 한 번으로 CI 설정까지 커밋)과 수동 설정(토큰+YAML
+// 자동 연동(버튼 한 번으로 CI 설정까지 커밋, 공개/비공개 모두)과 수동 설정(토큰+YAML
 // 안내문)을 나란히 보여주는 선택 UI — 레포 피커와 "직접 입력" 양쪽에서 재사용한다.
 export default function RepoConnectChoice({ fullName, allowAuto, onManualReady }: Props) {
   const handleAuto = async () => {
@@ -51,8 +49,7 @@ export default function RepoConnectChoice({ fullName, allowAuto, onManualReady }
       const url = await getAutoConnectLoginUrl(fullName);
       window.location.href = url;
     } catch {
-      // getAutoConnectLoginUrl이 403이면 api.ts 인터셉터가 이미 "공개 레포에서만
-      // 지원합니다" 토스트를 띄워준다 — 여기서 또 띄우지 않음.
+      // 실패하면 api.ts 인터셉터가 이미 에러 토스트를 띄워준다 — 여기서 또 안 띄움.
     }
   };
 

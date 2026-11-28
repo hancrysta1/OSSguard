@@ -2,20 +2,25 @@
 
 ## 한 줄 설명
 
-로그인 유저가 연결한 GitHub 계정에서 **본인 레포 목록을 가져와**, 공개(public) 레포는
-**버튼 한 번으로 CI 설정까지 자동으로 커밋**해주고, 비공개(private) 레포는 **토큰 +
-워크플로 YAML을 보여주는 안내문**으로 직접 설정하게 한다.
+로그인 유저가 연결한 GitHub 계정에서 **본인 레포 목록을 가져와**, 공개/비공개 상관없이
+**버튼 한 번으로 CI 설정까지 자동으로 커밋**해주거나, 원하면 **토큰 + 워크플로 YAML을
+보여주는 안내문**으로 직접 설정할 수도 있다(워크플로 재실행도 동일).
 
-## 왜 자동 연동은 공개 레포에만 되는가
+## 왜 `public_repo`가 아니라 `repo` 스코프를 쓰는가 (그리고 그 비용)
 
-자동 연동은 레포에 실제로 **쓰기**(Secrets 추가, 워크플로 파일 커밋)를 해야 해서
-GitHub OAuth의 `public_repo` 스코프가 필요하다. 이 스코프는 이름 그대로 **공개 레포에만
-쓰기 권한을 준다** — private 레포에 쓰려면 범위가 훨씬 넓은 `repo` 스코프가 필요한데,
-그건 사용자의 모든 비공개 코드에 대한 접근을 요구하는 것과 같다. 이 프로젝트가 꼭
-필요하지 않은 권한은 요구하지 않는다는 원칙(최소 권한)을 지키려고, private 레포는
-자동 연동 대상에서 처음부터 뺐다 — 기술적으로 안 되는 게 아니라, **그 정도 권한까지
-요구할 가치가 없다고 판단**한 것이다. private 레포는 토큰이 사용자 손을 거쳐 GitHub
-Secrets로 들어가는 수동 경로만 제공한다.
+처음에는 자동 연동/재실행을 **공개 레포로만 한정**했었다 — 쓰기(Secrets 추가, 워크플로
+파일 커밋, 재실행)에 필요한 GitHub OAuth 스코프 중 `public_repo`는 이름 그대로 공개
+레포에만 쓰기 권한을 주고, 비공개 레포까지 쓰려면 범위가 훨씬 넓은 `repo` 스코프 —
+**사용자의 모든 비공개 코드에 대한 접근** — 가 필요했기 때문이다(GitHub OAuth App은
+"이 레포들의 Actions만" 같은 세분화된 권한이 없다 — 그런 건 GitHub App에만 있다).
+
+이후 비공개 레포에도 자동 연동/재실행을 지원하기로 하면서 `repo` 스코프로 넓혔다 —
+이건 "필요한 권한만 요청한다"는 원칙을 포기한 게 아니라, **실제로 필요해진 권한을
+명시적으로 더 요청한 것**이다. 다만 이 선택엔 분명한 비용이 있다는 걸 밝혀둔다: 사용자가
+한 번 동의하면, OSSGuard는 그 함수 호출이 끝날 때까지는 **사용자의 모든 비공개 코드를
+읽고 쓸 수 있는 토큰**을 쥐게 된다(토큰 자체는 저장하지 않지만, 아래 "왜 GitHub access
+token을 저장하지 않는가" 참고). 자동 연동/재실행에 실제로 쓰는 범위는 그 레포의 Secrets
+한 건, 워크플로 파일 한 경로, 워크플로 재실행 하나뿐이고 그 이상은 건드리지 않는다.
 
 ## 왜 GitHub access token을 저장하지 않는가
 
@@ -36,10 +41,11 @@ Redis에도 원본 토큰을 남기지 않는다. 대신 Redis에 남기는 건 
 
 신원 연결(`/auth/github/login`)은 스코프 없이(identity-only) 진행된다 — "GitHub 계정이
 연결되어 있다"는 것만 확인하는 용도라, 아무 권한도 요구하지 않는다. 레포 목록을 보거나
-자동 연동을 쓰려는 사람만 `/github-repos/picker/login`, `/github-repos/auto-connect/login`
-이라는 **별도의, 추가 동의가 필요한(`scope=public_repo`)** 흐름을 거친다. 이렇게
-나눠두면, 신원만 연결하고 수동으로 CI를 설정하는 사용자는 `public_repo` 스코프를
-아예 요구받지 않는다 — 안 쓸 권한을 미리 요구하지 않는다는 뜻.
+자동 연동·재실행을 쓰려는 사람만 `/github-repos/picker/login`,
+`/github-repos/auto-connect/login`, `/github-repos/rerun/login`이라는 **별도의, 추가
+동의가 필요한(`scope=repo workflow`)** 흐름을 거친다. 이렇게 나눠두면, 신원만 연결하고
+수동으로 CI를 설정하는 사용자는 이 스코프를 아예 요구받지 않는다 — 안 쓸 권한을 미리
+요구하지 않는다는 뜻.
 
 **다만 콜백 받는 경로(redirect_uri)는 셋 다 하나(`/auth/github/callback`)로
 통일했다.** GitHub OAuth App의 "Authorization callback URL"은 보내는 `redirect_uri`가
@@ -50,7 +56,7 @@ OAuth App에 콜백 URL을 여러 개 등록할 수 있는지가 확실치 않�
 필드로 auth.py의 콜백이 분기해서 처리한다. 그래서 GitHub OAuth App 설정에는 콜백
 URL을 **딱 하나만** 등록하면 된다.
 
-## 자동 연동에 필요한 스코프가 `public_repo` 하나가 아니다
+## 쓰기 스코프 하나만으로는 부족하다 — `workflow` 스코프가 별도로 필요하다
 
 실제로 공개 레포에 처음 자동 연동을 시도했을 때 `.github/workflows/ossguard.yml`
 커밋이 404로 실패했다. 원인은 GitHub 공식 문서 — Contents API로
@@ -59,6 +65,9 @@ URL을 **딱 하나만** 등록하면 된다.
 `public_repo`만 요청해서 이 조건을 못 채웠던 것 — `scope=public_repo workflow`로
 고쳤다(`github_repos.py`의 `_SCOPE`). 사용자가 이미 `public_repo`만으로 한 번
 동의했더라도, 스코프가 늘어났으니 GitHub가 동의 화면을 다시 보여준다 — 정상 동작.
+
+(이후 비공개 레포 지원을 위해 `public_repo`를 `repo`로 넓혔다 — `workflow`는
+그대로 필요하다. 지금 실제 스코프는 `scope=repo workflow`.)
 
 ## 스프링부트(Maven/Gradle) 같은 Java 프로젝트에도 쓸 수 있는가
 
@@ -69,13 +78,14 @@ URL을 **딱 하나만** 등록하면 된다.
 (`docker-entrypoint.sh`가 `requirements*.txt`/`pyproject.toml`/`package.json`/
 `pom.xml`/`build.gradle[.kts]`/`*.csproj`/`packages.config`를 전부 탐색).
 
-## 비공개(private) 레포는 어떻게 연결하는가 — GitHub Action이 아니라 Docker 이미지로
+## 레포 연결은 GitHub Action 참조가 아니라 Docker 이미지로
 
 CI에서 돌리는 건 **이 레포가 GHCR(GitHub Container Registry)에 퍼블리시해둔 Docker
 이미지**(`ghcr.io/hancrysta1/ossguard-license-gate`, `ghcr.io/hancrysta1/ossguard-
 typosquat-guard`)다 — 애초에 다른 프로젝트가 `pip install`이나 `docker pull` 한
-줄로 이 두 도구를 가져다 쓸 수 있게 독립 패키지로 떼어낸 것과 같은 설계다. 비공개
-레포는 "수동 설정 안내"(`CiSetupGuide.tsx`)가 보여주는 2단계만 하면 끝난다:
+줄로 이 두 도구를 가져다 쓸 수 있게 독립 패키지로 떼어낸 것과 같은 설계다. 공개/
+비공개 둘 다 자동 연동(버튼 한 번)을 지원하지만, 자동 연동을 원치 않으면 "수동
+설정 안내"(`CiSetupGuide.tsx`)가 보여주는 2단계로 직접 할 수도 있다:
 
 1. 레포 Settings → Secrets and variables → Actions에 `OSSGUARD_CI_TOKEN`이라는
    이름으로 발급받은 토큰을 등록.

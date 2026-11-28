@@ -68,13 +68,14 @@ def test_picker_login_requires_github_link(client):
     assert resp.status_code == 409
 
 
-def test_picker_login_returns_public_repo_scope_url(client):
+def test_picker_login_returns_repo_scope_url(client):
     _link_github(client)
     resp = client.get("/github-repos/picker/login", headers=client.auth_headers)
     assert resp.status_code == 200
     # workflow 스코프 없이는 .github/workflows/ 아래 파일 커밋이 404로 실패한다
-    # (실제로 겪은 버그, TROUBLESHOOTING.md 2026-11-28) — public_repo만으론 안 됨.
-    assert "scope=public_repo%20workflow" in resp.json()["authorization_url"]
+    # (실제로 겪은 버그, TROUBLESHOOTING.md 2026-11-28). `repo`(public_repo 아님)인
+    # 이유는 비공개 레포에도 자동 연동/재실행을 지원하기로 했기 때문(2026-11-29).
+    assert "scope=repo%20workflow" in resp.json()["authorization_url"]
 
 
 def test_callback_rejects_missing_state(monkeypatch):
@@ -88,50 +89,31 @@ def test_callback_rejects_missing_state(monkeypatch):
     assert resp.status_code == 400
 
 
-def test_auto_connect_login_rejects_private_repo(client, monkeypatch):
+def test_auto_connect_login_allows_private_repo(client):
+    # repo 스코프로 넓힌 뒤로는 공개/비공개 구분 없이 둘 다 자동 연동을 지원한다
+    # (2026-11-29) — 사전에 레포 가시성을 확인해서 막는 로직 자체가 없어졌다.
     _link_github(client)
-    monkeypatch.setattr(gh, "get_repo_visibility", lambda full_name: False)
     resp = client.post(
         "/github-repos/auto-connect/login", json={"full_name": "someone/private-repo"}, headers=client.auth_headers
     )
-    assert resp.status_code == 403
-
-
-def test_auto_connect_login_allows_public_repo(client, monkeypatch):
-    _link_github(client)
-    monkeypatch.setattr(gh, "get_repo_visibility", lambda full_name: True)
-    resp = client.post(
-        "/github-repos/auto-connect/login", json={"full_name": "someone/public-repo"}, headers=client.auth_headers
-    )
     assert resp.status_code == 200
-    assert "scope=public_repo%20workflow" in resp.json()["authorization_url"]
+    assert "scope=repo%20workflow" in resp.json()["authorization_url"]
 
 
-def test_rerun_login_rejects_private_repo(client, monkeypatch):
+def test_rerun_login_allows_private_repo(client):
     _link_github(client)
-    monkeypatch.setattr(gh, "get_repo_visibility", lambda full_name: False)
     resp = client.post(
         "/github-repos/rerun/login", json={"full_name": "someone/private-repo"}, headers=client.auth_headers
     )
-    assert resp.status_code == 403
-
-
-def test_rerun_login_allows_public_repo(client, monkeypatch):
-    _link_github(client)
-    monkeypatch.setattr(gh, "get_repo_visibility", lambda full_name: True)
-    resp = client.post(
-        "/github-repos/rerun/login", json={"full_name": "someone/public-repo"}, headers=client.auth_headers
-    )
     assert resp.status_code == 200
-    assert "scope=public_repo%20workflow" in resp.json()["authorization_url"]
+    assert "scope=repo%20workflow" in resp.json()["authorization_url"]
 
 
-def test_picker_and_auto_connect_login_share_the_same_redirect_uri(client, monkeypatch):
+def test_picker_and_auto_connect_login_share_the_same_redirect_uri(client):
     # GitHub OAuth App의 Authorization callback URL은 정확히 일치해야 승인된다 —
     # 두 흐름이 다른 redirect_uri를 보내면 사용자가 콜백 URL을 2개 등록해야 하고,
     # 등록 안 한 쪽은 바로 redirect_uri_mismatch로 막힌다. 그래서 반드시 같아야 한다.
     _link_github(client)
-    monkeypatch.setattr(gh, "get_repo_visibility", lambda full_name: True)
 
     picker_url = client.get("/github-repos/picker/login", headers=client.auth_headers).json()["authorization_url"]
     connect_url = client.post(

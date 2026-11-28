@@ -119,7 +119,7 @@ export default function RepoPicker() {
               {!repo.ci_connected && (
                 <RepoConnectChoice
                   fullName={repo.full_name}
-                  allowAuto={!repo.private}
+                  allowAuto
                   onManualReady={(ciToken) => setGuideFor({ fullName: repo.full_name, ciToken })}
                 />
               )}

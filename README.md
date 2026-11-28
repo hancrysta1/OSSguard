@@ -237,8 +237,8 @@ csv, json 파일로 내려받기도 가능하다.
 
 - **1단계 (CI가 막는가)**: `license-gate`/`typosquat-guard` CLI는 반입 금지 항목을 찾으면 종료 코드 `1`을 낸다. GitHub Actions는 `continue-on-error`가 없는 한 그 스텝이 실패하면 워크플로 전체를 "실패"로 표시한다 — 여기까지는 자동이다. **다만 그 실패가 실제로 "머지를 막는다"가 되려면, 레포에 브랜치 보호 규칙("이 체크 통과해야 머지 가능")이 별도로 설정돼 있어야 한다** — private 레포는 GitHub Pro가 있어야 이 규칙을 쓸 수 있다(무료 플랜은 못 씀). 즉 CI 실패 표시와 "실제 머지 차단"은 별개이고, 뒤의 것은 레포 설정에 달려 있다.
 - **2단계 (웹에서 보는가)**: 같은 CLI 호출이 `OSSGUARD_REPORT_URL`/`OSSGUARD_REPORT_TOKEN`으로 결과를 OSSGuard의 `/ingest/snapshot`에도 보낸다(막혔는지와 무관하게, 리포팅은 부가 기능이라 실패해도 CI 결과에는 영향 없음). 마이페이지에서 날짜를 클릭하면 그날 쌓인 스캔 기록이 보이고, 기록을 한 번 더 클릭하면 그 스캔이 실제로 무엇을 발견했는지(어떤 라이선스/어떤 패키지)가 원본 그대로 나온다. 레포를 고르면 "조치 트래킹" 패널이 같은 문제가 지난 스캔에도 있었는지, 새로 생겼는지, 해결됐는지를 보여준다.
-- 레포 목록 조회·공개 레포 자동 연동(버튼 한 번으로 CI 워크플로 커밋 + GitHub Actions Secrets 등록, PyNaCl sealed box 암호화)·비공개 레포 수동 안내(토큰 + YAML)를 제공한다. GitHub access token은 저장하지 않는다 — 매 호출마다 새로 교환하고 함수 호출 범위를 벗어나면 버린다.
-- 신원 연결(스코프 없음)과 레포 자동 연동(`public_repo`+`workflow` 스코프)의 OAuth 동의 범위를 점진적으로 분리하되, 콜백 URL은 GitHub OAuth App 설정에 1개만 등록하면 되도록 통합하였다.
+- 레포 목록 조회·공개/비공개 레포 자동 연동(버튼 한 번으로 CI 워크플로 커밋 + GitHub Actions Secrets 등록, PyNaCl sealed box 암호화 + 워크플로 재실행)·원하면 수동 안내(토큰 + YAML)도 제공한다. GitHub access token은 저장하지 않는다 — 매 호출마다 새로 교환하고 함수 호출 범위를 벗어나면 버린다.
+- 신원 연결(스코프 없음)과 레포 자동 연동(`repo`+`workflow` 스코프)의 OAuth 동의 범위를 점진적으로 분리하되, 콜백 URL은 GitHub OAuth App 설정에 1개만 등록하면 되도록 통합하였다. 처음엔 `public_repo`로 공개 레포만 지원했다가, 비공개 레포까지 지원하기로 하면서 `repo`로 넓혔다(사용자의 모든 비공개 코드 접근을 요구하는 트레이드오프를 명확히 인지하고 선택).
 - 실제 공개 레포 + 실제 GitHub 계정으로 끝까지 연동을 시도하며 발견한 버그 4건(OAuth 콜백 URL 분산, `workflow` 스코프 누락으로 커밋 404 실패, DB 유니크 제약으로 연결 해제 후 재연결 불가, Java/Maven/Gradle 레포 CI 100% 실패 위험)을 전부 수정하였다 — 설계 문서나 단위 테스트로는 드러나지 않고 실제 연동을 끝까지 돌려야만 보이는 문제들이었다.
 - 이 전체 흐름(OAuth 자동 연동, GitHub Actions Secrets/워크플로 커밋)은 GitHub 전용이다. Jenkins·GitLab CI처럼 GitHub Actions가 아닌 CI는 "버튼 한 번" 자동 연동은 못 쓰지만, CLI를 그 CI 작업 안에서 그냥 실행하고 `OSSGUARD_REPORT_URL`/`OSSGUARD_REPORT_TOKEN` 환경변수만 넣어주면 리포팅과 마이페이지 조회는 동일하게 된다 — CI 시스템과 무관하게 동작하도록 CLI와 리포팅을 분리해 설계했기 때문이다(typosquat-guard/README.md의 "CI 시스템별 연동", license-gate/README.md의 "Docker 이미지로 쓰기" 참고).
 
