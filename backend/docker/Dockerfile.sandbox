@@ -1,0 +1,17 @@
+FROM python:3.12-slim
+
+# strace로 샌드박스 안에서 설치 스크립트가 시도하는 네트워크 연결(connect/socket),
+# 민감 경로 파일 접근(open/openat), 프로세스 생성(execve)을 syscall 레벨에서 관찰한다
+# (RFC-0002 §6 — `--network none`이라 실제 연결은 실패하지만, "시도했다"는 사실 자체는
+# strace로 잡힌다). nodejs/npm은 npm 패키지 설치 스크립트 실행을 위해 필요.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    strace nodejs npm && \
+    rm -rf /var/lib/apt/lists/*
+
+# root로 설치 스크립트를 돌리지 않는다 — 분석 대상 코드가 뭘 하든 비root 권한으로 제한.
+RUN useradd -m -u 10001 sandboxrunner
+WORKDIR /workspace
+RUN chown sandboxrunner:sandboxrunner /workspace
+USER sandboxrunner
+
+ENTRYPOINT ["/bin/sh", "-c"]
