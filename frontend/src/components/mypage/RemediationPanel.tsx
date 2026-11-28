@@ -11,9 +11,29 @@ const Box = styled.div`
   border-radius: 8px;
 `;
 
+const TitleRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.6rem;
+`;
+
 const Title = styled.div`
   font-weight: 700;
-  margin-bottom: 0.6rem;
+`;
+
+const HelpIcon = styled.span`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: ${({ theme }) => theme.colors.textSecondary};
+  background: ${({ theme }) => theme.colors.surfaceHover};
+  cursor: help;
 `;
 
 const CheckGroup = styled.div`
@@ -26,12 +46,6 @@ const CheckName = styled.div`
   font-weight: 600;
   color: ${({ theme }) => theme.colors.textSecondary};
   margin-bottom: 0.3rem;
-`;
-
-const Caveat = styled.div`
-  font-size: 0.76rem;
-  color: ${({ theme }) => theme.colors.textSecondary};
-  margin-bottom: 0.6rem;
 `;
 
 const Row = styled.div`
@@ -74,12 +88,18 @@ export default function RemediationPanel({ repoId }: Props) {
 
   return (
     <Box>
-      <Title>조치 현황 (최신 스캔 vs 직전 스캔)</Title>
-      <Caveat>
-        라이선스 미판별 패키지(스캔 카드의 "검토 N건"에 포함될 수 있음)는 여기 신규/해결/진행
-        중 집계에서 빠져 있어요 — 표시용으로 20개까지만 잘리는 목록이라 추적하면 매번 다른
-        20개가 "새로 생긴 문제"로 잘못 보일 수 있어서예요.
-      </Caveat>
+      <TitleRow>
+        <Title>조치 현황 (최신 스캔 vs 직전 스캔)</Title>
+        <HelpIcon
+          title={
+            '라이선스 미판별 패키지(스캔 카드의 "검토 N건"에 포함될 수 있음)는 여기 신규/해결/진행 ' +
+            '중 집계에서 빠져 있어요 — 표시용으로 20개까지만 잘리는 목록이라 추적하면 매번 다른 ' +
+            '20개가 "새로 생긴 문제"로 잘못 보일 수 있어서예요.'
+          }
+        >
+          ?
+        </HelpIcon>
+      </TitleRow>
       {reports.map((r) => (
         <CheckGroup key={r.check_name}>
           <CheckName>{r.check_name}</CheckName>
