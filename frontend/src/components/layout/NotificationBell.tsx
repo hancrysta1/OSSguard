@@ -2,33 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import { useAnalysisContext } from "../../context/AnalysisContext";
+import { getRecentAlerts } from "../../services/mypage";
+import { formatKst } from "../../utils/kst";
+import { ScanSnapshotDto } from "../../types/mypage";
 
-// 데모 데이터 — 마이페이지와 마찬가지로 API 연동 전까지는 더미로 보여준다.
-// 실제 연동 시 /mypage/snapshots를 최근 순으로 가져와 교체하면 된다. PASS(이상없음)는
-// 알림으로 띄울 만한 일이 아니라서 애초에 목록에 넣지 않는다.
-//
-// repo는 반드시 "실제로 분석해서 캐시에 들어있는" 레포여야 한다 — AnalysisPage는 캐시를
-// 먼저 조회하고 없으면 새로 분석을 시작하는데(hooks/useAnalysis.ts), 존재하지 않는 레포를
-// 가리키면 클릭할 때마다 git clone을 새로 시도하다 실패한다. pallets/flask는 이번 세션에
-// 이미 분석해서 캐시에 들어있는 레포라 클릭하면 바로 캐시에서 가져와 보여준다.
-interface DemoNotification {
-  id: number;
-  repo: string;
-  verdict: "REVIEW" | "BLOCK";
-  licenses: string[];
-  time: string;
-}
-
-const DEMO_NOTIFICATIONS: DemoNotification[] = [
-  { id: 1, repo: "pallets/flask", verdict: "BLOCK", licenses: ["AGPL-3.0-only"], time: "10분 전" },
-  { id: 2, repo: "pallets/flask", verdict: "REVIEW", licenses: ["GPL-3.0-only", "LGPL-2.1-only"], time: "3시간 전" },
-];
-
-// "GPL-3.0-only 검토 필요" (1개) / "GPL-3.0-only 등 2개 검토 필요" (여러 개) — 몇 건인지 바로 보이게
-function formatMessage(n: DemoNotification): string {
+// "GPL-3.0-only 검토 필요" 식으로 banned/review 건수가 바로 보이게. check_name이
+// CI 체크 종류(license_policy/typosquat_guard 등)를 말해주므로 같이 붙인다.
+function formatMessage(n: ScanSnapshotDto): string {
   const verb = n.verdict === "BLOCK" ? "조치 필요" : "검토 필요";
-  const [first] = n.licenses;
-  return n.licenses.length > 1 ? `${first} 등 ${n.licenses.length}개 ${verb}` : `${first} ${verb}`;
+  const count = n.banned_count + n.review_count;
+  return count > 1 ? `${n.check_name} 등 ${count}건 ${verb}` : `${n.check_name} ${verb}`;
 }
 
 const Wrapper = styled.div`
@@ -113,13 +96,14 @@ const EmptyItem = styled.div`
   text-align: center;
 `;
 
-const Dot = styled.span<{ $verdict: "REVIEW" | "BLOCK" }>`
+const Dot = styled.span<{ $verdict: "PASS" | "REVIEW" | "BLOCK" }>`
   flex-shrink: 0;
   margin-top: 0.3rem;
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: ${({ $verdict, theme }) => ($verdict === "REVIEW" ? theme.colors.medium : theme.colors.error)};
+  background: ${({ $verdict, theme }) =>
+    $verdict === "BLOCK" ? theme.colors.error : $verdict === "REVIEW" ? theme.colors.medium : theme.colors.success};
 `;
 
 const ItemText = styled.div`
@@ -178,6 +162,7 @@ export default function NotificationBell() {
   const navigate = useNavigate();
   const { state: analysisState } = useAnalysisContext();
   const [now, setNow] = useState(Date.now());
+  const [alerts, setAlerts] = useState<ScanSnapshotDto[]>([]);
 
   const inProgress = analysisState.status === "loading" && analysisState.startedAt;
 
@@ -196,9 +181,15 @@ export default function NotificationBell() {
     return () => clearInterval(timer);
   }, [inProgress]);
 
-  const goToDetail = (repo: string) => {
-    // 홈 화면 검색/히스토리에서 쓰는 것과 같은 이동 방식 (HomePage.tsx 참고)
-    navigate(`/analysis?url=${encodeURIComponent(`https://github.com/${repo}`)}&tab=vulnerability`);
+  // 로그인/연결된 레포가 없으면 조용히 빈 배열 — getRecentAlerts()가 이미 처리한다.
+  useEffect(() => {
+    getRecentAlerts().then(setAlerts);
+  }, []);
+
+  const goToDetail = () => {
+    // 레포+날짜를 특정해 바로 보여주는 상세 라우트가 아직 없어서, 일단 스캔 히스토리
+    // 탭으로 보낸다 — 거기서 날짜를 골라 실제 기록을 볼 수 있다.
+    navigate("/mypage");
     setOpen(false);
   };
 
@@ -207,9 +198,9 @@ export default function NotificationBell() {
     setOpen(false);
   };
 
-  const totalCount = DEMO_NOTIFICATIONS.length + (inProgress ? 1 : 0);
-  const blockItems = DEMO_NOTIFICATIONS.filter((n) => n.verdict === "BLOCK");
-  const reviewItems = DEMO_NOTIFICATIONS.filter((n) => n.verdict === "REVIEW");
+  const totalCount = alerts.length + (inProgress ? 1 : 0);
+  const blockItems = alerts.filter((n) => n.verdict === "BLOCK");
+  const reviewItems = alerts.filter((n) => n.verdict === "REVIEW");
 
   return (
     <Wrapper ref={ref}>
@@ -242,12 +233,12 @@ export default function NotificationBell() {
             <>
               <SectionLabel $critical>조치 필요</SectionLabel>
               {blockItems.map((n) => (
-                <Item key={n.id} onClick={() => goToDetail(n.repo)}>
+                <Item key={n.id} onClick={goToDetail}>
                   <Dot $verdict={n.verdict} />
                   <ItemText>
-                    <ItemRepo>{n.repo}</ItemRepo>
+                    <ItemRepo>{n.repo_full_name}</ItemRepo>
                     {formatMessage(n)}
-                    <ItemTime>{n.time}</ItemTime>
+                    <ItemTime>{formatKst(n.ran_at)}</ItemTime>
                   </ItemText>
                 </Item>
               ))}
@@ -257,12 +248,12 @@ export default function NotificationBell() {
             <>
               <SectionLabel>검토 필요</SectionLabel>
               {reviewItems.map((n) => (
-                <Item key={n.id} onClick={() => goToDetail(n.repo)}>
+                <Item key={n.id} onClick={goToDetail}>
                   <Dot $verdict={n.verdict} />
                   <ItemText>
-                    <ItemRepo>{n.repo}</ItemRepo>
+                    <ItemRepo>{n.repo_full_name}</ItemRepo>
                     {formatMessage(n)}
-                    <ItemTime>{n.time}</ItemTime>
+                    <ItemTime>{formatKst(n.ran_at)}</ItemTime>
                   </ItemText>
                 </Item>
               ))}

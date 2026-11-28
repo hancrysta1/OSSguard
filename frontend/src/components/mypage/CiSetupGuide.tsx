@@ -127,6 +127,9 @@ export default function CiSetupGuide({ fullName, ciToken, reportUrl }: Props) {
       <div>
         <strong>{fullName}</strong> — GitHub Actions 수동 설정 (2단계)
       </div>
+      <div style={{ fontSize: "0.78rem", color: "inherit", opacity: 0.75, marginTop: "0.2rem" }}>
+        Docker나 별도 서버 필요 없음 — GitHub이 제공하는 러너(ubuntu-latest) 위에서 그대로 실행됩니다.
+      </div>
 
       <Step>1. 레포 Settings → Secrets and variables → Actions → New repository secret</Step>
       <div>이름: <code>OSSGUARD_CI_TOKEN</code>, 값: 아래 토큰</div>

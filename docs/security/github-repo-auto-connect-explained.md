@@ -78,6 +78,29 @@ pyproject.toml package.json`로 고정해놔서, 그대로 스프링부트 레�
   사용자가 "Python/Node", "Java(Maven)", "Java(Gradle)", "타이포스쿼팅 생략" 중
   직접 고르게 한다.
 
+## 비공개(private) 레포는 어떻게 연결하는가 — Docker/docker-compose가 필요한가
+
+**필요 없다.** 비공개 레포는 "수동 설정 안내"(`CiSetupGuide.tsx`)가 보여주는 2단계만
+하면 끝난다:
+
+1. 레포 Settings → Secrets and variables → Actions에 `OSSGUARD_CI_TOKEN`이라는
+   이름으로 발급받은 토큰을 등록.
+2. `.github/workflows/ossguard.yml` 파일을 만들고, 안내문이 보여주는 YAML을 그대로
+   붙여넣기(프로젝트 종류에 맞게 Python/Node·Java(Maven)·Java(Gradle) 중 선택).
+
+이 CI 체크는 그 레포가 푸시/PR될 때 **GitHub가 제공하는 호스팅 러너(`runs-on:
+ubuntu-latest`)** 위에서 돈다 — Docker도, docker-compose도, 별도 서버도 전혀
+필요 없다. 워크플로 안에서 하는 일은 `pip install`로 `ossguard-license-gate`/
+`ossguard-typosquat-guard`(이 레포가 만든 순수 Python CLI 패키지, typosquat-guard/
+action.yml·루트 action.yml 참고)를 설치해서 돌리는 것뿐이고, 끝나면 결과를
+`report-url`(OSSGuard의 `/ingest/snapshot`)로 올려서 OSSGuard DB에 저장된다.
+
+**docker-compose는 이것과 완전히 다른 얘기다** — 이 레포 루트의 `docker-compose.yml`은
+OSSGuard **자기 자신**(backend/frontend/worker/sandbox-worker/redis)을 로컬이나
+서버에서 띄울 때 쓰는 것이다. "내 다른 프로젝트의 CI를 OSSGuard에 연결하는 것"과는
+아예 다른 층위 — 연결하려는 레포 쪽에서 docker-compose를 쓸 일은 없다(OSSGuard를
+직접 자가 호스팅하려는 게 아니라면).
+
 ## 날짜 집계는 왜 "서버는 UTC로 저장, 프론트는 KST로 집계"인가
 
 `ScanSnapshot.ran_at`은 `datetime.utcnow()`로 저장된다(바꾸지 않았다) — 서버 저장은
