@@ -1,5 +1,5 @@
 import api from "./api";
-import { CalendarMonthDto, ScanSnapshotDetailDto, ScanSnapshotDto } from "../types/mypage";
+import { CalendarMonthDto, RemediationReportDto, ScanSnapshotDetailDto, ScanSnapshotDto } from "../types/mypage";
 
 export const getSnapshots = async (params: {
   start: string;
@@ -40,5 +40,10 @@ export const getSnapshotDetail = async (id: number): Promise<ScanSnapshotDetailD
 
 export const getCalendar = async (month: string): Promise<CalendarMonthDto> => {
   const res = await api.get("/mypage/calendar", { params: { month } });
+  return res.data;
+};
+
+export const getRemediationReport = async (repoId?: number): Promise<RemediationReportDto[]> => {
+  const res = await api.get("/mypage/remediation", { params: { repo_id: repoId } });
   return res.data;
 };

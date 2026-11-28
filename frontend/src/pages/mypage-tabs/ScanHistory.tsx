@@ -5,6 +5,7 @@ import MonthCalendar from "../../components/mypage/MonthCalendar";
 import { githubAvatarUrl } from "../../utils/github";
 import { formatKst, paddedUtcDateRangeForKstMonth, toKstDateKey } from "../../utils/kst";
 import GithubLinkSection from "../../components/mypage/GithubLinkSection";
+import RemediationPanel from "../../components/mypage/RemediationPanel";
 import { GithubLinkDto } from "../../types/auth";
 import { getSnapshotDetail, getSnapshots } from "../../services/mypage";
 import { listRepos } from "../../services/repos";
@@ -286,6 +287,7 @@ export default function ScanHistory() {
               {selectedRepoId === null && repos.length > 0 && <p>레포를 선택하면 달력이 표시됩니다.</p>}
             </PickerSection>
           )}
+          {selectedRepoId !== null && <RemediationPanel repoId={selectedRepoId} />}
         </>
       )}
 

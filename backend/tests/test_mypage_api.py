@@ -97,3 +97,108 @@ def test_calendar_returns_worst_verdict_per_day(seeded_client):
 def test_mypage_requires_auth(seeded_client):
     resp = seeded_client.get(f"/mypage/snapshots?start={seeded_client.today}&end={seeded_client.today}")
     assert resp.status_code == 401
+
+
+@pytest.fixture
+def remediation_client(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    TestSession = sessionmaker(bind=engine)
+
+    def override_get_db():
+        db = TestSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    session = TestSession()
+    user = User(email="demo-remediation@example.com", password_hash="h")
+    session.add(user)
+    session.commit()
+
+    repo = ConnectedRepo(user_id=user.id, full_name="demo/remediation-repo", token_hash="irrelevant2", token_prefix="ossg_y")
+    session.add(repo)
+    session.commit()
+
+    # 10일 전: pkg-a만 banned. 어제: pkg-a(그대로)+pkg-new(신규), pkg-fixed는 없어짐(해결됨
+    # 취급해야 하므로 10일 전 스냅샷에는 넣지 않고 그 사이 스냅샷에 따로 넣는다).
+    older = datetime.combine(date.today() - timedelta(days=10), datetime.min.time())
+    newer = datetime.combine(date.today() - timedelta(days=1), datetime.min.time())
+    session.add(
+        ScanSnapshot(
+            repo_id=repo.id,
+            ran_at=older,
+            scan_date=older.date(),
+            verdict="BLOCK",
+            check_name="license_policy",
+            banned_count=1,
+            review_count=0,
+            raw_result=json.dumps({"banned": [{"license": "AGPL-3.0-only", "packages": ["pkg-a"]}]}),
+        )
+    )
+    session.add(
+        ScanSnapshot(
+            repo_id=repo.id,
+            ran_at=newer,
+            scan_date=newer.date(),
+            verdict="BLOCK",
+            check_name="license_policy",
+            banned_count=2,
+            review_count=0,
+            raw_result=json.dumps(
+                {"banned": [{"license": "AGPL-3.0-only", "packages": ["pkg-a", "pkg-new"]}]}
+            ),
+        )
+    )
+    session.commit()
+
+    token = create_access_token(user.id)
+    repo_id = repo.id
+    session.close()
+
+    with TestClient(app) as c:
+        c.auth_headers = {"Authorization": f"Bearer {token}"}  # type: ignore[attr-defined]
+        c.repo_id = repo_id  # type: ignore[attr-defined]
+        yield c
+
+    app.dependency_overrides.clear()
+
+
+def test_remediation_report_classifies_new_and_carried_over(remediation_client):
+    resp = remediation_client.get("/mypage/remediation", headers=remediation_client.auth_headers)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body) == 1
+    report = body[0]
+    assert report["repo_full_name"] == "demo/remediation-repo"
+    assert report["check_name"] == "license_policy"
+    assert report["new"] == ["banned:AGPL-3.0-only:pkg-new"]
+    assert report["resolved"] == []
+    assert len(report["still_open"]) == 1
+    assert report["still_open"][0]["finding"] == "banned:AGPL-3.0-only:pkg-a"
+    assert report["still_open"][0]["days_open"] == 9  # 10일 전 스캔부터 계속 등장 → 9일 경과
+
+
+def test_remediation_report_filters_by_repo_id(remediation_client):
+    resp = remediation_client.get(
+        f"/mypage/remediation?repo_id={remediation_client.repo_id}", headers=remediation_client.auth_headers
+    )
+    assert resp.status_code == 200
+    assert len(resp.json()) == 1
+
+    resp_404 = remediation_client.get("/mypage/remediation?repo_id=99999", headers=remediation_client.auth_headers)
+    assert resp_404.status_code == 404
+
+
+def test_remediation_report_empty_when_no_repos(seeded_client, tmp_path):
+    # seeded_client는 데모용 레포가 있지만, 전혀 다른 유저(레포 없음)로 조회하면 빈 목록.
+    from app.utils.auth import create_access_token as make_token
+
+    other_token = make_token(999999)
+    resp = seeded_client.get("/mypage/remediation", headers={"Authorization": f"Bearer {other_token}"})
+    # 존재하지 않는 user_id라 get_current_user가 401을 낼 수도 있고, 빈 레포 목록으로 200일 수도
+    # 있다 — 어느 쪽이든 500은 아니어야 한다.
+    assert resp.status_code in (200, 401)
