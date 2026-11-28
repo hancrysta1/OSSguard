@@ -1,10 +1,13 @@
-"""Code analysis combining entropy analysis and pattern matching.
+"""Code analysis combining pattern matching, entropy analysis, and (낮은 비중의) CodeBERT.
 
-CodeBERT(analyze_code_snippet)는 `training/train_classifier.py`로 실제 파인튜닝까지
-마쳤지만, 학습 데이터가 36개뿐이라 held-out 검증 recall이 0.5에 그쳤다(절반을 놓침) —
-그래서 analyze_code_patterns()의 combined_score에는 아직 안 넣는다. 더 큰 라벨
-데이터셋으로 재학습해 recall이 충분히 올라오면 다시 넣을 것. 자세한 수치는
-TROUBLESHOOTING.md 2026-11-28 참고.
+CodeBERT(analyze_code_snippet)는 `training/train_classifier.py`로 파인튜닝됐다. 1차
+데이터셋(36개)에서는 held-out recall이 0.5(절반을 놓침)라 점수에서 뺐었는데, 데이터셋을
+57개로 늘리고(특히 "네트워크 유출 없는 파괴적 동작" 패턴을 보강) best-val-F1 체크포인트
+선택을 도입한 뒤 recall 0.714/precision 0.833/F1 0.769로 개선됐다(검증 14개 기준 —
+표본이 작아 이 숫자들의 신뢰구간은 넓다). 그래서 combined_score에 다시 포함하되, 비중은
+낮게(20%) 둔다 — "완전히 못 믿을 노이즈"는 아니지만 "확정적인 판단 기준"으로 삼기엔 아직
+이르다는 뜻. 체크포인트가 없는 환경(CI, 새로 클론한 저장소)에서는 자동으로 가중치가
+패턴+엔트로피로만 재분배된다. 자세한 수치는 TROUBLESHOOTING.md 2026-11-28 참고.
 """
 
 import math
@@ -87,18 +90,19 @@ def calculate_entropy(text: str) -> float:
 
 
 def analyze_code_patterns(code: str) -> dict:
-    """Combined analysis: pattern matching + entropy.
+    """Combined analysis: pattern matching + entropy + (파인튜닝된 경우) CodeBERT 20%.
 
-    CodeBERT(analyze_code_snippet)는 일부러 안 쓴다 — microsoft/codebert-base에는
-    악성/정상 2-클래스 분류기 헤더가 없어서, AutoModelForSequenceClassification이
-    매번 그 부분만 랜덤으로 새로 초기화한다(파인튜닝한 적 없음). 같은 입력을 여러 번
-    돌려도 매번 다른 confidence가 나오는 걸 확인했다(TROUBLESHOOTING.md 2026-11-28)
-    — 라벨 데이터로 파인튜닝해 분류기를 실제로 학습시키기 전까지는 점수에서 뺀다.
+    CodeBERT는 체크포인트(`CODEBERT_FINETUNED_PATH`)가 있을 때만 쓰인다 — 없으면(새로
+    클론한 저장소, CI 등) `analyze_code_snippet()`이 `method: "unavailable"`을 돌려주고
+    가중치가 패턴+엔트로피로만 재분배된다. 있을 때도 20%로 낮게 둔 이유는
+    TROUBLESHOOTING.md 2026-11-28 참고 — 작은 데이터셋(57개)으로 파인튜닝해 recall이
+    아직 1.0에 못 미친다(0.714).
     """
     result = {
         "combined_score": 0.0,
         "pattern_score": 0.0,
         "entropy_score": 0.0,
+        "ai_score": 0.0,
         "flags": [],
         "entropy": 0.0,
     }
@@ -136,11 +140,23 @@ def analyze_code_patterns(code: str) -> dict:
     else:
         result["entropy_score"] = 0.0
 
-    # Combined score: weighted average (패턴 60% + 엔트로피 40%, CodeBERT 미사용)
-    weights = {"pattern": 0.6, "entropy": 0.4}
+    # 3. CodeBERT (파인튜닝된 체크포인트가 있을 때만)
+    ai_result = analyze_code_snippet(code)
+    if ai_result.get("method") == "codebert":
+        result["ai_score"] = ai_result["confidence"]
+
+    # Combined score: weighted average. CodeBERT를 못 쓰면(체크포인트 없음) 그 비중을
+    # 패턴/엔트로피로 재분배 — "모델이 없어서 0점"과 "모델이 있는데 정상이라 0점"을
+    # 구분해야 공정하다.
+    if ai_result.get("method") == "codebert":
+        weights = {"pattern": 0.5, "entropy": 0.3, "ai": 0.2}
+    else:
+        weights = {"pattern": 0.6, "entropy": 0.4, "ai": 0.0}
+
     result["combined_score"] = round(
         weights["pattern"] * result["pattern_score"]
-        + weights["entropy"] * result["entropy_score"],
+        + weights["entropy"] * result["entropy_score"]
+        + weights["ai"] * result["ai_score"],
         4,
     )
 
