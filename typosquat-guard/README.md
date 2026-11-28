@@ -153,6 +153,11 @@ jobs:
           allow: "pyotp"
 ```
 
+> **지금은 OSSguard 저장소가 private이라 이 방식이 안 됩니다** — `uses:
+> owner/repo@ref`로 다른 레포의 액션을 가져오려면 그 레포가 public이어야 합니다
+> (실제로 private 상태에서 `Unable to resolve action` 오류로 확인함). 위의 Docker
+> 이미지 방식을 쓰면 저장소 가시성과 무관하게 동작합니다.
+
 파일 조합은 레포에 있는 것만 골라 쓰면 됩니다 — FastAPI/Flask는 `requirements.txt`나
 `pyproject.toml`, Node.js는 `package.json`, Spring은 `pom.xml`이나 `build.gradle[.kts]`,
 .NET은 `*.csproj`나 `packages.config`.

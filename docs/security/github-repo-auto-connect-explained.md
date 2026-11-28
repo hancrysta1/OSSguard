@@ -64,36 +64,38 @@ URL을 **딱 하나만** 등록하면 된다.
 
 된다 — License Gate는 Syft 기반 SBOM이라 Java/Maven/Gradle을 포함해 생태계를 안
 가리고, Typosquat Guard도 처음부터 `pom.xml`/`build.gradle`을 지원하도록 만들었다
-(typosquat-guard의 Maven 파서).
+(typosquat-guard의 Maven 파서). 어느 생태계인지 미리 고를 필요도 없다 — 아래에서
+설명하는 Docker 이미지가 컨테이너 안에서 레포의 의존성 파일을 스스로 찾는다
+(`docker-entrypoint.sh`가 `requirements*.txt`/`pyproject.toml`/`package.json`/
+`pom.xml`/`build.gradle[.kts]`/`*.csproj`/`packages.config`를 전부 탐색).
 
-다만 처음 구현에서 생성하던 워크플로 YAML이 `files:`를 `requirements.txt
-pyproject.toml package.json`로 고정해놔서, 그대로 스프링부트 레포에 썼으면 CI가
-실패했을 것이다 — typosquat-guard CLI는 목록에 없는 파일을 만나면 **조용히 건너뛰지
-않고 그 자리에서 종료 코드 2로 끝난다**(실측 확인). 그래서:
+## 비공개(private) 레포는 어떻게 연결하는가 — GitHub Action이 아니라 Docker 이미지로
 
-- **자동 연동(공개 레포)**: 커밋하는 순간 레포 루트를 실제로 읽어서 있는 파일만
-  `files:`에 넣는다 — 하나도 없으면 Typosquat Guard 스텝 자체를 아예 생성하지 않는다
-  (License Gate만 돈다).
-- **수동 안내(비공개 레포)**: 레포 내용을 읽을 권한이 없어서 자동 감지가 안 되니,
-  사용자가 "Python/Node", "Java(Maven)", "Java(Gradle)", "타이포스쿼팅 생략" 중
-  직접 고르게 한다.
-
-## 비공개(private) 레포는 어떻게 연결하는가 — Docker/docker-compose가 필요한가
-
-**필요 없다.** 비공개 레포는 "수동 설정 안내"(`CiSetupGuide.tsx`)가 보여주는 2단계만
-하면 끝난다:
+CI에서 돌리는 건 **이 레포가 GHCR(GitHub Container Registry)에 퍼블리시해둔 Docker
+이미지**(`ghcr.io/hancrysta1/ossguard-license-gate`, `ghcr.io/hancrysta1/ossguard-
+typosquat-guard`)다 — 애초에 다른 프로젝트가 `pip install`이나 `docker pull` 한
+줄로 이 두 도구를 가져다 쓸 수 있게 독립 패키지로 떼어낸 것과 같은 설계다. 비공개
+레포는 "수동 설정 안내"(`CiSetupGuide.tsx`)가 보여주는 2단계만 하면 끝난다:
 
 1. 레포 Settings → Secrets and variables → Actions에 `OSSGUARD_CI_TOKEN`이라는
    이름으로 발급받은 토큰을 등록.
 2. `.github/workflows/ossguard.yml` 파일을 만들고, 안내문이 보여주는 YAML을 그대로
-   붙여넣기(프로젝트 종류에 맞게 Python/Node·Java(Maven)·Java(Gradle) 중 선택).
+   붙여넣기(생태계 선택 불필요).
 
 이 CI 체크는 그 레포가 푸시/PR될 때 **GitHub가 제공하는 호스팅 러너(`runs-on:
-ubuntu-latest`)** 위에서 돈다 — Docker도, docker-compose도, 별도 서버도 전혀
-필요 없다. 워크플로 안에서 하는 일은 `pip install`로 `ossguard-license-gate`/
-`ossguard-typosquat-guard`(이 레포가 만든 순수 Python CLI 패키지, typosquat-guard/
-action.yml·루트 action.yml 참고)를 설치해서 돌리는 것뿐이고, 끝나면 결과를
-`report-url`(OSSGuard의 `/ingest/snapshot`)로 올려서 OSSGuard DB에 저장된다.
+ubuntu-latest`)** 위에서 돈다 — Docker는 그 러너에 이미 설치돼 있어서 별도 설치나
+별도 서버가 필요 없다. 워크플로가 하는 일은 `docker run`으로 그 두 이미지를 레포
+체크아웃 디렉터리를 볼륨 마운트해서 돌리는 것뿐이고, 끝나면 결과를
+`OSSGUARD_REPORT_URL`(OSSGuard의 `/ingest/snapshot`)로 올려서 OSSGuard DB에
+저장된다. 자동 연동(공개 레포)이 레포에 직접 커밋하는 워크플로도 같은 템플릿을
+쓴다 — "안내대로 했는데 자동 연동이랑 다르다"는 혼란이 없게.
+
+**이 레포 자신을 GitHub Action으로 참조(`uses: hancrysta1/OSSguard@main`)하는
+방식은 쓰지 않는다** — OSSguard 저장소가 private이라, 그렇게 참조하면 외부 레포의
+GitHub Actions가 그 액션을 `Unable to resolve action` 오류로 못 가져온다(GitHub
+Actions의 action 참조는 소스 레포가 public이거나 같은 소유자의 Actions 공유 설정이
+열려 있어야 동작함). GHCR 이미지의 공개 여부는 저장소 자체의 가시성과 별개로
+설정되므로, 이 제약이 없다.
 
 **docker-compose는 이것과 완전히 다른 얘기다** — 이 레포 루트의 `docker-compose.yml`은
 OSSGuard **자기 자신**(backend/frontend/worker/sandbox-worker/redis)을 로컬이나

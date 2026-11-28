@@ -142,30 +142,22 @@ def test_identity_link_uses_the_same_redirect_uri_too(client, monkeypatch):
     assert redirect_uri_of(identity_url) == redirect_uri_of(picker_url)
 
 
-def test_build_workflow_yaml_includes_typosquat_guard_when_files_given():
-    yaml_text = gh.build_workflow_yaml(["pom.xml"])
-    assert "hancrysta1/OSSguard@main" in yaml_text
-    assert "hancrysta1/OSSguard/typosquat-guard@main" in yaml_text
-    assert "files: pom.xml" in yaml_text
+def test_build_workflow_yaml_uses_ghcr_docker_images_not_github_action_reference():
+    # `uses: hancrysta1/OSSguard@main`처럼 이 레포 자신을 GitHub Action으로 참조하면
+    # OSSguard가 private인 한 외부 레포가 그 액션을 못 가져다 쓴다(실제로 다른 레포에
+    # 연동해보고 `Unable to resolve action` 오류로 확인함) — GHCR Docker 이미지는
+    # 레포 가시성과 무관하게 공개 가능해서 이 문제가 없다.
+    yaml_text = gh.build_workflow_yaml()
+    assert "ghcr.io/hancrysta1/ossguard-license-gate:latest" in yaml_text
+    assert "ghcr.io/hancrysta1/ossguard-typosquat-guard:latest" in yaml_text
+    assert "uses: hancrysta1/OSSguard" not in yaml_text
     assert "/ingest/snapshot" in yaml_text
     assert "secrets.OSSGUARD_CI_TOKEN" in yaml_text
 
 
-def test_build_workflow_yaml_skips_typosquat_guard_when_no_files_detected():
-    # 의존성 파일을 하나도 못 찾았는데 아무거나 넘기면 typosquat-guard CLI가
-    # FileNotFoundError로 바로 실패한다(실제 CI가 그 자리에서 깨짐) — 그래서 못 찾았을
-    # 땐 그 스텝 자체를 아예 안 넣어야 한다.
-    yaml_text = gh.build_workflow_yaml([])
-    assert "hancrysta1/OSSguard@main" in yaml_text
-    assert "typosquat-guard" not in yaml_text
-
-
-def test_detect_dependency_files_only_returns_known_names(monkeypatch):
-    class FakeResp:
-        status_code = 200
-
-        def json(self):
-            return [{"name": "pom.xml"}, {"name": "README.md"}, {"name": "src"}]
-
-    monkeypatch.setattr(gh.httpx, "get", lambda *a, **k: FakeResp())
-    assert gh.detect_dependency_files("someone/spring-boot-app") == ["pom.xml"]
+def test_build_workflow_yaml_does_not_need_ecosystem_detection():
+    # 두 이미지 다 컨테이너 안에서 의존성 파일을 알아서 찾는다(docker-entrypoint.sh) —
+    # 어느 생태계인지 미리 알아내서 YAML에 박아둘 필요가 없다.
+    yaml_text = gh.build_workflow_yaml()
+    assert "docker run" in yaml_text
+    assert "/workspace" in yaml_text
