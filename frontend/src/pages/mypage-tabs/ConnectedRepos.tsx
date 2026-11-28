@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import styled from "styled-components";
 import toast from "react-hot-toast";
-import { connectRepo, disconnectRepo, listRepos, rotateToken } from "../../services/repos";
+import { connectRepo, disconnectRepo, listRepos, purgeRepo, rotateToken } from "../../services/repos";
 import { ConnectedRepoDto, Verdict } from "../../types/mypage";
 import { LoadingSkeleton } from "../../components/common/LoadingSkeleton";
 import GithubLinkSection from "../../components/mypage/GithubLinkSection";
 import RepoPicker from "../../components/mypage/RepoPicker";
+import CiSetupGuide from "../../components/mypage/CiSetupGuide";
 import TotpSection from "../../components/mypage/TotpSection";
 import { GithubLinkDto } from "../../types/auth";
 import { formatKst } from "../../utils/kst";
+import { API_BASE_URL } from "../../config/env";
 
 // 설정 페이지 느낌으로 — 레포마다 카드를 따로 두지 않고 하나의 리스트 박스 안에 구분선으로 나눈다
 const List = styled.div`
@@ -81,16 +83,6 @@ const Actions = styled.div`
   gap: 0.5rem;
 `;
 
-const TokenBanner = styled.div`
-  padding: 1rem;
-  background: ${({ theme }) => theme.colors.primaryLight};
-  border: 1px dashed ${({ theme }) => theme.colors.primary};
-  border-radius: 8px;
-  margin-bottom: 1.5rem;
-  font-family: monospace;
-  word-break: break-all;
-`;
-
 const VERDICT_LABEL: Record<Verdict, string> = { PASS: "PASS", REVIEW: "REVIEW", BLOCK: "BLOCK" };
 
 const WarnText = styled.span`
@@ -116,8 +108,9 @@ export default function ConnectedRepos() {
   const [repos, setRepos] = useState<ConnectedRepoDto[] | null>(null);
   const [fullName, setFullName] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [newToken, setNewToken] = useState<string | null>(null);
-  const [newTokenExpiresAt, setNewTokenExpiresAt] = useState<string | null>(null);
+  // 토큰만 덜렁 보여주면 "이걸로 뭘 하라는 건지 모르겠다"는 혼란이 생긴다 — 항상
+  // CiSetupGuide(시크릿 등록 + 워크플로 YAML 2단계)와 같이 보여준다.
+  const [newTokenFor, setNewTokenFor] = useState<{ fullName: string; ciToken: string } | null>(null);
   const [githubLink, setGithubLink] = useState<GithubLinkDto | null | undefined>(undefined);
 
   const fetchRepos = async () => {
@@ -139,8 +132,7 @@ export default function ConnectedRepos() {
     setSubmitting(true);
     try {
       const result = await connectRepo(fullName.trim());
-      setNewToken(result.ci_token);
-      setNewTokenExpiresAt(result.expires_at);
+      setNewTokenFor({ fullName: result.full_name, ciToken: result.ci_token });
       setFullName("");
       toast.success(`${result.full_name} 연결됨`);
       await fetchRepos();
@@ -149,10 +141,9 @@ export default function ConnectedRepos() {
     }
   };
 
-  const handleRotate = async (repoId: number) => {
-    const result = await rotateToken(repoId);
-    setNewToken(result.ci_token);
-    setNewTokenExpiresAt(result.expires_at);
+  const handleRotate = async (repo: ConnectedRepoDto) => {
+    const result = await rotateToken(repo.id);
+    setNewTokenFor({ fullName: repo.full_name, ciToken: result.ci_token });
     toast.success("토큰이 재발급되었습니다");
     await fetchRepos();
   };
@@ -160,6 +151,22 @@ export default function ConnectedRepos() {
   const handleDisconnect = async (repoId: number) => {
     await disconnectRepo(repoId);
     toast.success("연결이 해제되었습니다");
+    await fetchRepos();
+  };
+
+  // (user_id, full_name) DB 유니크 제약 때문에, 해제된 레코드는 새로 만드는 게 아니라
+  // 같은 이름으로 다시 connectRepo를 불러 재활성화한다 — repos.py의 create_connected_repo
+  // 참고. "연결 해제됨" 상태에서 벗어날 방법이 없던 버그(2026-11-29)를 고친 것.
+  const handleReconnect = async (repo: ConnectedRepoDto) => {
+    const result = await connectRepo(repo.full_name);
+    setNewTokenFor({ fullName: result.full_name, ciToken: result.ci_token });
+    toast.success(`${result.full_name} 재연결됨`);
+    await fetchRepos();
+  };
+
+  const handlePurge = async (repoId: number) => {
+    await purgeRepo(repoId);
+    toast.success("목록에서 삭제되었습니다");
     await fetchRepos();
   };
 
@@ -172,16 +179,12 @@ export default function ConnectedRepos() {
 
       {githubLink && (
         <>
-          {newToken && (
-            <TokenBanner>
-              <strong>CI 토큰 (지금만 보입니다, 복사해두세요):</strong>
-              <div style={{ marginTop: "0.5rem" }}>{newToken}</div>
-              {newTokenExpiresAt && (
-                <Meta style={{ marginTop: "0.5rem" }}>
-                  만료일: {new Date(newTokenExpiresAt).toLocaleDateString("ko-KR")} — 그 전에 재발급하세요
-                </Meta>
-              )}
-            </TokenBanner>
+          {newTokenFor && (
+            <CiSetupGuide
+              fullName={newTokenFor.fullName}
+              ciToken={newTokenFor.ciToken}
+              reportUrl={`${API_BASE_URL}/ingest/snapshot`}
+            />
           )}
 
           <RepoPicker />
@@ -216,10 +219,15 @@ export default function ConnectedRepos() {
                         )}
                       </Meta>
                     </div>
-                    {!repo.revoked_at && (
+                    {!repo.revoked_at ? (
                       <Actions>
-                        <SmallButton onClick={() => handleRotate(repo.id)}>토큰 재발급</SmallButton>
+                        <SmallButton onClick={() => handleRotate(repo)}>토큰 재발급</SmallButton>
                         <DangerButton onClick={() => handleDisconnect(repo.id)}>연결 해제</DangerButton>
+                      </Actions>
+                    ) : (
+                      <Actions>
+                        <SmallButton onClick={() => handleReconnect(repo)}>재연결</SmallButton>
+                        <DangerButton onClick={() => handlePurge(repo.id)}>완전히 삭제</DangerButton>
                       </Actions>
                     )}
                   </RepoRow>

@@ -68,6 +68,38 @@ def test_connect_list_rotate_disconnect_flow(client):
     listed_after = client.get("/repos", headers=client.auth_headers).json()
     assert listed_after[0]["revoked_at"] is not None
 
+    # (user_id, full_name) DB 유니크 제약 때문에, 해제된 레코드가 있을 때 같은 이름으로
+    # 다시 연결하면 새 레코드를 만드는 게 아니라 그 레코드를 재활성화해야 한다 — 그냥
+    # 다시 만들면 IntegrityError가 난다(실제로 겪은 버그, 2026-11-29).
+    reconnect = client.post("/repos", json={"full_name": "me/repo"}, headers=client.auth_headers)
+    assert reconnect.status_code == 200
+    assert reconnect.json()["id"] == repo_id  # 같은 레코드를 재활성화, 새로 안 만듦
+    assert reconnect.json()["ci_token"] != ci_token
+
+    listed_reconnected = client.get("/repos", headers=client.auth_headers).json()
+    assert listed_reconnected[0]["revoked_at"] is None
+
+
+def test_purge_removes_revoked_repo_but_not_active_one(client):
+    connect = client.post("/repos", json={"full_name": "me/to-purge"}, headers=client.auth_headers)
+    repo_id = connect.json()["id"]
+
+    still_active = client.delete(f"/repos/{repo_id}/purge", headers=client.auth_headers)
+    assert still_active.status_code == 409  # 연결 해제 전엔 완전 삭제 못 함
+
+    client.delete(f"/repos/{repo_id}", headers=client.auth_headers)  # 연결 해제
+    purged = client.delete(f"/repos/{repo_id}/purge", headers=client.auth_headers)
+    assert purged.status_code == 204
+
+    listed = client.get("/repos", headers=client.auth_headers).json()
+    assert listed == []  # 목록에서 완전히 사라짐
+
+    # 지워진 뒤엔 유니크 제약도 걸릴 게 없으니 같은 이름으로 완전히 새로 연결 가능
+    # (SQLite가 지워진 id를 재사용할 수 있어 id 값 자체는 검증하지 않음 — 409 없이
+    # 성공하는 것만 확인)
+    fresh = client.post("/repos", json={"full_name": "me/to-purge"}, headers=client.auth_headers)
+    assert fresh.status_code == 200
+
 
 def test_cannot_delete_another_users_repo(client):
     connect = client.post("/repos", json={"full_name": "me/repo"}, headers=client.auth_headers)

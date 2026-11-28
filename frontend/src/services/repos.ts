@@ -19,3 +19,7 @@ export const rotateToken = async (repoId: number): Promise<RepoTokenDto> => {
 export const disconnectRepo = async (repoId: number): Promise<void> => {
   await api.delete(`/repos/${repoId}`);
 };
+
+export const purgeRepo = async (repoId: number): Promise<void> => {
+  await api.delete(`/repos/${repoId}/purge`);
+};
