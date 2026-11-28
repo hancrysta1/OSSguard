@@ -78,6 +78,46 @@ def test_ingest_snapshot_with_valid_token(client):
     db.close()
 
 
+def test_ingest_snapshot_review_count_includes_unassessed_license_packages(client):
+    # license-gate는 review_required 라이선스뿐 아니라 "라이선스를 못 판별한 패키지"로도
+    # REVIEW를 낼 수 있다(policy.py의 apply_policy) — review_required가 비어 있어도
+    # unassessed_license_count만큼은 review_count에 반영돼야 한다. 실제로 review_count가
+    # 0으로 찍히는 걸 실사용(GongGuHaSong-Refactor) 중 발견한 버그(2026-11-28).
+    resp = client.post(
+        "/ingest/snapshot",
+        headers={"Authorization": f"Bearer {client.ci_token}"},
+        json={
+            "verdict": "REVIEW",
+            "result": {"review_required": [], "unassessed_license_packages": ["a", "b"], "unassessed_license_count": 2},
+        },
+    )
+    body = resp.json()
+
+    db = client.test_session_factory()
+    from app.db.models import ScanSnapshot
+
+    snap = db.query(ScanSnapshot).filter_by(id=body["id"]).one()
+    assert snap.review_count == 2
+    db.close()
+
+
+def test_ingest_snapshot_review_count_falls_back_to_truncated_list_without_count_field(client):
+    # 옛 버전 CI 도구(unassessed_license_count 필드 없음)가 보내는 리포트와도 호환돼야 한다.
+    resp = client.post(
+        "/ingest/snapshot",
+        headers={"Authorization": f"Bearer {client.ci_token}"},
+        json={"verdict": "REVIEW", "result": {"review_required": [], "unassessed_license_packages": ["a", "b", "c"]}},
+    )
+    body = resp.json()
+
+    db = client.test_session_factory()
+    from app.db.models import ScanSnapshot
+
+    snap = db.query(ScanSnapshot).filter_by(id=body["id"]).one()
+    assert snap.review_count == 3
+    db.close()
+
+
 def test_ingest_snapshot_stores_ci_tracking_metadata(client):
     resp = client.post(
         "/ingest/snapshot",

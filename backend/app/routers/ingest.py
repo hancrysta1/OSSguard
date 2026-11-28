@@ -37,7 +37,14 @@ async def ingest_snapshot(
         verdict=body.verdict,
         check_name=body.check_name,
         banned_count=len(body.result.get("banned", [])),
-        review_count=len(body.result.get("review_required", [])),
+        # license-gate는 "review_required 라이선스" 또는 "라이선스를 못 판별한 패키지"
+        # 둘 중 하나로도 REVIEW 판정을 내릴 수 있다(policy.py의 apply_policy 참고) —
+        # 전자만 세면 후자로 REVIEW가 된 경우 review_count가 0으로 찍혀 판정과
+        # 어긋나는 걸 실측으로 확인함(2026-11-28, GongGuHaSong-Refactor 실제 분석).
+        # unassessed_license_count가 없는(옛 버전 CI 도구) 리포트는 표시용 목록
+        # 길이로 대체한다.
+        review_count=len(body.result.get("review_required", []))
+        + body.result.get("unassessed_license_count", len(body.result.get("unassessed_license_packages", []))),
         raw_result=json.dumps(body.result, ensure_ascii=False),
         commit_sha=body.commit_sha,
         branch=body.branch,

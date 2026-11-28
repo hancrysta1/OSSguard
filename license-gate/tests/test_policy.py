@@ -34,6 +34,16 @@ def test_unassessed_license_flags_review():
     verdict = result["policy_verdict"]
     assert verdict["result"] == "REVIEW"
     assert verdict["unassessed_license_packages"] == ["e"]
+    assert verdict["unassessed_license_count"] == 1
+
+
+def test_unassessed_license_count_is_not_truncated_like_the_display_list():
+    # unassessed_license_packages는 표시용으로 20개까지만 자른다 — review_count
+    # 집계는 이 잘린 길이가 아니라 unassessed_license_count(전체 개수)를 써야 한다.
+    packages = [{"name": f"pkg-{i}", "licenseConcluded": "NOASSERTION"} for i in range(25)]
+    verdict = analyze(_sbom(packages))["policy_verdict"]
+    assert len(verdict["unassessed_license_packages"]) == 20
+    assert verdict["unassessed_license_count"] == 25
 
 
 def test_custom_policy_overrides_default():

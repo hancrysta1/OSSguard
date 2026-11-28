@@ -182,6 +182,10 @@ def apply_policy(license_map: dict[str, list[str]], unknown_licenses: list[str],
         "banned": banned,
         "review_required": review,
         "unassessed_license_packages": unknown_licenses[:20],
+        # 위는 표시용으로 20개까지만 자른 목록이라, review_count처럼 "몇 건이길래
+        # REVIEW가 됐는지" 세는 쪽에선 이 전체 개수를 써야 한다 — 20건 넘으면
+        # len(unassessed_license_packages)만으로는 과소 집계된다.
+        "unassessed_license_count": len(unknown_licenses),
         "exempted": exempted,
     }
 
