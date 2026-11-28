@@ -367,6 +367,30 @@ def package_analysis_task(self, package_manager: str, package_name: str, package
         malicious_results, _ = scan_directory_for_malware(package_path)
         _publish_progress(task_id, "malware", "completed", 85, "Malware scan complete")
 
+        # Sandbox Worker 동적 분석 — RFC-0002 §8 "계층적 에스컬레이션": 정적 분석(위
+        # malware.py)이 이미 의심 신호를 준 패키지만 격리 환경에서 실제로 설치해 행동을
+        # 관찰한다. 모든 패키지에 매번 돌리면 컨테이너 기동 비용이 선형으로 늘어 이
+        # 프로젝트의 "가벼운 도구" 포지셔닝과 충돌하므로, 저비용 정적 분석이 먼저 걸러낸
+        # 패키지에만 고비용 동적 분석을 쓴다.
+        sandbox_result = None
+        if malicious_results:
+            from app.workers.sandbox_tasks import sandbox_analysis_task
+
+            _publish_progress(task_id, "sandbox", "running", 90, "의심 신호 발견 — 격리 환경에서 동적 분석 중...")
+            try:
+                # 별도 큐(sandbox)에서 도는 워커를 동기적으로 기다린다 — 이 프로젝트는 아직
+                # MVP/로컬 검증 단계라(RFC-0002 §10) 콜백 체인 대신 가장 단순한 형태로
+                # 시작하고, 처리량이 실제로 문제가 될 때 비동기 콜백으로 바꾼다.
+                sandbox_result = sandbox_analysis_task.apply_async(
+                    args=[package_manager, package_name, package_version], queue="sandbox"
+                ).get(timeout=90)
+                _publish_progress(
+                    task_id, "sandbox", "completed", 95, f"동적 분석 완료: {sandbox_result['verdict']}"
+                )
+            except Exception as e:
+                log.error("sandbox_escalation_failed", package=package_name, error=str(e))
+                sandbox_result = {"verdict": "unknown", "signals": [], "reasons": [f"샌드박스 실행 실패: {e}"]}
+
         elapsed = round(time.time() - start_time, 2)
 
         analysis_result = {
@@ -375,6 +399,7 @@ def package_analysis_task(self, package_manager: str, package_name: str, package
             "malicious_code": malicious_results,
             "typosquatting": [],
             "dependency_confusion": [],
+            "sandbox_analysis": sandbox_result,
         }
 
         # Store with BOTH task_id and package_name keys

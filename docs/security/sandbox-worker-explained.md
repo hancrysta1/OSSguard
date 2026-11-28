@@ -73,6 +73,7 @@ VM이냐 컨테이너냐와는 별개로 지켜야 하는 원칙이 있다: **�
 | `--pids-limit=64` | 포크 폭탄(최대 1000회 시도) | 8번째 포크부터 `Resource temporarily unavailable`로 차단, 호스트 안 멈춤, 컨테이너 exit=0 |
 | `--memory=256m` | 메모리 폭탄(50MB×100회 할당 시도) | OOM killer가 프로세스 종료, exit=137 |
 | `behavior_rules.py` 판정 | 실제 정상 패키지(`six==1.16.0`) 설치 로그 전체 | 최초 규칙은 오탐 2건 발생(아래) — 수정 후 `verdict: clean, signals: []`로 정확히 판정 |
+| `--cap-drop=ALL` | root로 raw socket(`SOCK_RAW`, CAP_NET_RAW 필요) 생성 시도. uid를 root로 고정해 "비root라서 막혔다"와 "cap-drop이라서 막혔다"를 분리 | 미적용 시 생성 성공(exit=0) — Docker는 root에 CAP_NET_RAW를 기본 포함. `--cap-drop=ALL` 적용 시 동일 요청이 `PermissionError: Operation not permitted`(exit=1)로 차단 — 실제 운영 설정(비root+cap-drop=ALL)에서도 동일하게 차단됨을 재확인 |
 
 **실제 정상 패키지로 돌려서 찾은 오탐 2건**(전부 가짜 데이터가 아니라 `six` 실제 설치
 로그로 발견):
@@ -89,8 +90,12 @@ VM이냐 컨테이너냐와는 별개로 지켜야 하는 원칙이 있다: **�
   원본을 직접 받아 — pip/npm 실행 없이 — 격리된 컨테이너 안에서 로컬 설치만 strace로
   감싸 실행), `behavior_rules.py`(trace 로그 → clean/suspicious/malicious 판정, 위
   4가지 격리 통제 + 판정 로직 전부 실제 패키지로 검증).
-- **미완료**: `sandbox_tasks.py`(Celery 태스크 + Redis 영구 캐싱), 기존 분석 파이프라인에
-  트리거 연결, docker-compose 배선, `--cap-drop=ALL` 자체의 별도 침투 테스트.
+- **완료(추가)**: `sandbox_tasks.py`(Celery 태스크 + Redis 영구 캐싱, 별도 `sandbox` 큐),
+  `package_analysis_task`에 RFC-0002 §8 계층적 에스컬레이션 트리거 연결(정적 분석이
+  의심 신호를 준 패키지만 동적 분석으로 올림), docker-compose에 `sandbox-worker` 서비스
+  추가(호스트 분리 전제를 주석으로 명시), `--cap-drop=ALL` 단독 침투 테스트.
+- **미완료**: 실제 운영 배치 시의 호스트 분리 자체(RFC-0002 §10 — 배포 계획이 나오기
+  전까지는 설계로만 남겨둠).
 - **운영 전제(RFC-0002 §10, 아직 미해결)**: 이 워커가 실제 운영에 들어가려면 메인
   OSSGuard backend/worker와 **다른 호스트**에서 돌아야 한다 — 지금은 로컬 검증 단계라
   같은 머신에서 테스트 중이지만, 배포 시점엔 반드시 분리해야 한다.

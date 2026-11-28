@@ -47,6 +47,27 @@ services:
         condition: service_healthy
     command: celery -A app.workers.celery_app worker --loglevel=info --concurrency=4
 
+  sandbox-worker:
+    # RFC-0002 §10: 운영 배치 시 이 서비스는 메인 backend/worker와 **다른 호스트**에서
+    # 돌아야 한다 — 컨테이너 격리가 뚫리면 이 워커가 실행 중인 호스트 자체가 위험해지기
+    # 때문이다. 지금은 아직 서버 배포 계획이 없는 로컬 검증 단계라 같은 docker-compose
+    # 안에 두지만, 실제 배포 시엔 이 서비스만 분리된 호스트/VM으로 옮겨야 한다.
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    volumes:
+      - ./backend:/app
+      # 이 워커가 샌드박스 컨테이너를 띄우려면 호스트 Docker 데몬에 `docker run`을
+      # 요청해야 한다(runner.py) — 이 소켓을 공유하는 것 자체가 "이 호스트의 Docker
+      # 데몬을 신뢰 경계로 들여온다"는 뜻이라, 운영 배치 시 호스트 분리가 더 중요해진다.
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      OSSGUARD_REDIS_HOST: redis
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: celery -A app.workers.celery_app worker --loglevel=info --concurrency=2 -Q sandbox
+
   ollama:
     image: ollama/ollama:latest
     ports:
