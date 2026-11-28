@@ -4,7 +4,7 @@ import toast from "react-hot-toast";
 import { CalendarMonthDto, ConnectedRepoDto, ScanSnapshotDetailDto, ScanSnapshotDto, Verdict } from "../../types/mypage";
 import MonthCalendar from "../../components/mypage/MonthCalendar";
 import { githubAvatarUrl } from "../../utils/github";
-import { formatKst, paddedUtcDateRangeForKstMonth, toKstDateKey, todayKstDateKey } from "../../utils/kst";
+import { formatKst, paddedUtcDateRangeForKstMonth, parseAsUtc, toKstDateKey, todayKstDateKey } from "../../utils/kst";
 import GithubLinkSection from "../../components/mypage/GithubLinkSection";
 import RemediationPanel from "../../components/mypage/RemediationPanel";
 import { GithubLinkDto } from "../../types/auth";
@@ -172,6 +172,19 @@ const DetailBox = styled.pre`
   white-space: pre-wrap;
 `;
 
+const CheckRow = styled.div`
+  padding-top: 0.6rem;
+  margin-top: 0.6rem;
+  border-top: 1px solid ${({ theme }) => theme.colors.border};
+  cursor: pointer;
+  &:first-child { padding-top: 0; margin-top: 0; border-top: none; }
+`;
+
+const CheckName = styled.span`
+  font-weight: 600;
+  font-size: 0.85rem;
+`;
+
 const SUB_TABS = [
   { key: "explore", label: "바로 직접 탐색" },
   { key: "connected", label: "Repo 연결(CI/CD)" },
@@ -203,6 +216,56 @@ function buildKstCalendar(snapshots: ScanSnapshotDto[], year: number, month: num
       : { count: 1, worst_verdict: snap.verdict };
   }
   return result;
+}
+
+interface SnapshotGroup {
+  key: string;
+  repo_full_name: string;
+  ran_at: string;
+  branch: string | null;
+  commit_sha: string | null;
+  ci_run_url: string | null;
+  worst_verdict: Verdict;
+  checks: ScanSnapshotDto[];
+}
+
+// license_policy/typosquatting은 같은 워크플로의 서로 다른 스텝이 각자 따로
+// 보고하는 거라 항상 두 건으로 나뉜다 — 한 실행 단위로 묶어서 카드 하나로
+// 보여준다. commit_sha가 있으면 그걸로 묶고(가장 정확), 없으면(과거 기록 등)
+// 같은 레포에서 2분 이내로 돈 스캔을 같은 실행으로 간주한다.
+const RUN_GROUPING_WINDOW_MS = 2 * 60 * 1000;
+
+function groupSnapshotsByRun(snaps: ScanSnapshotDto[]): SnapshotGroup[] {
+  const sorted = [...snaps].sort((a, b) => parseAsUtc(a.ran_at).getTime() - parseAsUtc(b.ran_at).getTime());
+  const groups: SnapshotGroup[] = [];
+
+  for (const snap of sorted) {
+    const existing = groups.find((g) => {
+      if (g.repo_full_name !== snap.repo_full_name) return false;
+      if (snap.commit_sha && g.commit_sha) return snap.commit_sha === g.commit_sha;
+      if (snap.commit_sha || g.commit_sha) return false;
+      return Math.abs(parseAsUtc(snap.ran_at).getTime() - parseAsUtc(g.ran_at).getTime()) <= RUN_GROUPING_WINDOW_MS;
+    });
+
+    if (existing) {
+      existing.checks.push(snap);
+      if (VERDICT_RANK[snap.verdict] > VERDICT_RANK[existing.worst_verdict]) existing.worst_verdict = snap.verdict;
+      existing.ci_run_url = existing.ci_run_url ?? snap.ci_run_url;
+    } else {
+      groups.push({
+        key: `${snap.repo_full_name}:${snap.commit_sha ?? snap.id}`,
+        repo_full_name: snap.repo_full_name,
+        ran_at: snap.ran_at,
+        branch: snap.branch,
+        commit_sha: snap.commit_sha,
+        ci_run_url: snap.ci_run_url,
+        worst_verdict: snap.verdict,
+        checks: [snap],
+      });
+    }
+  }
+
+  return groups.sort((a, b) => parseAsUtc(b.ran_at).getTime() - parseAsUtc(a.ran_at).getTime());
 }
 
 export default function ScanHistory() {
@@ -268,6 +331,7 @@ export default function ScanHistory() {
     () => (selectedDate ? snapshots.filter((s) => toKstDateKey(s.ran_at) === selectedDate) : null),
     [snapshots, selectedDate]
   );
+  const dayRuns = useMemo(() => (daySnapshots ? groupSnapshotsByRun(daySnapshots) : null), [daySnapshots]);
 
   const switchSubTab = (t: SubTab) => {
     setSubTab(t);
@@ -376,31 +440,39 @@ export default function ScanHistory() {
         <div>
           {loadingSnapshots && <p>불러오는 중...</p>}
           {!loadingSnapshots && !selectedDate && <p>날짜를 선택하면 그날의 스캔 기록을 볼 수 있습니다.</p>}
-          {!loadingSnapshots && selectedDate && daySnapshots?.length === 0 && <p>{selectedDate}에는 기록이 없습니다.</p>}
-          {daySnapshots?.map((snap) => (
-            <SnapshotCard key={snap.id} onClick={() => toggleSnapshot(snap)}>
+          {!loadingSnapshots && selectedDate && dayRuns?.length === 0 && <p>{selectedDate}에는 기록이 없습니다.</p>}
+          {dayRuns?.map((run) => (
+            <SnapshotCard key={run.key}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <strong>{snap.repo_full_name}</strong>
-                <VerdictBadge $verdict={snap.verdict}>{snap.verdict}</VerdictBadge>
+                <strong>{run.repo_full_name}</strong>
+                <VerdictBadge $verdict={run.worst_verdict}>{run.worst_verdict}</VerdictBadge>
               </div>
               <Meta>
-                {formatKst(snap.ran_at)} · {snap.check_name}
-                {snap.branch && ` · ${snap.branch}`}
-                {snap.commit_sha && ` · ${snap.commit_sha.slice(0, 7)}`}
-                {" · "}금지 {snap.banned_count}건, 검토 {snap.review_count}건
+                {formatKst(run.ran_at)}
+                {run.branch && ` · ${run.branch}`}
+                {run.commit_sha && ` · ${run.commit_sha.slice(0, 7)}`}
               </Meta>
-              {snap.ci_run_url && (
+              {run.ci_run_url && (
                 <Meta>
-                  <a href={snap.ci_run_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+                  <a href={run.ci_run_url} target="_blank" rel="noreferrer">
                     CI 실행 보기 →
                   </a>
                 </Meta>
               )}
-              {openSnapshotId === snap.id && (
-                <DetailBox>
-                  {openSnapshotDetail ? JSON.stringify(openSnapshotDetail.raw_result, null, 2) : "불러오는 중..."}
-                </DetailBox>
-              )}
+              {run.checks.map((snap) => (
+                <CheckRow key={snap.id} onClick={() => toggleSnapshot(snap)}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <CheckName>{snap.check_name}</CheckName>
+                    <VerdictBadge $verdict={snap.verdict}>{snap.verdict}</VerdictBadge>
+                  </div>
+                  <Meta>금지 {snap.banned_count}건, 검토 {snap.review_count}건</Meta>
+                  {openSnapshotId === snap.id && (
+                    <DetailBox>
+                      {openSnapshotDetail ? JSON.stringify(openSnapshotDetail.raw_result, null, 2) : "불러오는 중..."}
+                    </DetailBox>
+                  )}
+                </CheckRow>
+              ))}
             </SnapshotCard>
           ))}
         </div>

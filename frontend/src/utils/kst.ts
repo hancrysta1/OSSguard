@@ -10,7 +10,7 @@ const KST_TIME_ZONE = "Asia/Seoul";
 // 문자열을 "이미 KST 19:59"로 잘못 읽어서, 실제 KST(새벽으로 날짜도 넘어감)보다
 // 9시간 이전으로 보이는 버그가 났다(2026-11-29, 실사용 중 새벽 시간대에 발견).
 // "Z"를 강제로 붙여 UTC로 명시해서 파싱하면 이 오해가 없어진다.
-function parseAsUtc(isoUtc: string): Date {
+export function parseAsUtc(isoUtc: string): Date {
   return new Date(/Z$|[+-]\d\d:?\d\d$/.test(isoUtc) ? isoUtc : `${isoUtc}Z`);
 }
 
