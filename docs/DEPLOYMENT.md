@@ -135,7 +135,7 @@ curl https://ossguard-api.duckdns.org/docs   # 200인지 확인
 
 (이미 `docker-compose.yml`의 모든 서비스에 `restart: unless-stopped`를 넣어뒀다 — VM이
 재부팅되거나 컨테이너가 죽어도 자동으로 다시 뜬다. 처음엔 이 설정이 없어서, 서버가 상시
-켜져 있다는 가정 자체가 성립하지 않았었다.)
+켜져 있다는 가정 자체가 성립하지 않았다.)
 
 ## 8단계 — GitHub OAuth App 콜백 갱신
 

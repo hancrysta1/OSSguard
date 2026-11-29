@@ -106,13 +106,14 @@ Redis 1개로 3가지 역할을 통합하였다.
 
 ### 문제
 
-리팩토링 후 5개 프로세스가 필요하다:
+리팩토링 후 6개 프로세스가 필요하다(동적 분석용 `sandbox-worker`를 나중에 추가하며 5개에서 늘었다):
 
 | 프로세스 | 역할 | 의존성 |
 |----------|------|--------|
 | Redis | 브로커 + 캐시 + Pub/Sub | 없음 (가장 먼저 기동) |
 | Backend (FastAPI) | HTTP 서버 | Redis 필요 |
 | Worker (Celery) | 비동기 분석 | Redis 필요 |
+| Sandbox Worker (Celery, 별도 큐) | 동적 분석(패키지 격리 설치·행동 관찰) | Redis 필요, 호스트 `docker.sock` 접근 |
 | Ollama | LLM 서비스 | 없음 |
 | Frontend (Nginx) | 정적 파일 + 리버스 프록시 | Backend 필요 |
 
@@ -136,7 +137,7 @@ backend:
 
 ### 효과
 
-- `docker-compose up -d` 한 줄로 5개 서비스 순서대로 기동
+- `docker-compose up -d` 한 줄로 6개 서비스 순서대로 기동
 - 환경 변수, 네트워크, 볼륨을 `docker-compose.yml` 하나로 관리
 - 모놀리식 구조 유지 — Backend와 Worker는 동일한 `backend/` 코드베이스를 공유하며, 컨테이너 분리는 프로세스 역할(HTTP 서빙 vs 비동기 작업)을 나누기 위한 것
 

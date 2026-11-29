@@ -20,7 +20,7 @@
 
 ## 서비스 아키텍처
 
-> **모놀리식 아키텍처** — FastAPI + Celery가 하나의 코드베이스(`backend/`)를 공유한다. Redis → Backend → Worker 순으로 서비스 간 의존성이 있어 실행 순서 보장이 필요하므로, Docker Compose로 `depends_on` + `healthcheck` 기반 순서 실행을 구성하였다.
+> **모놀리식 아키텍처** — FastAPI + Celery가 하나의 코드베이스(`backend/`)를 공유한다. Redis → Backend → Worker 순으로 의존성이 있어서 실행 순서를 보장해야 했고, Docker Compose의 `depends_on` + `healthcheck`로 그 순서를 구성했다.
 
 <img width="900" height="1940" alt="image" src="https://github.com/user-attachments/assets/b9c92c6e-9836-492d-93de-d8311892f640" />
 
@@ -171,7 +171,7 @@ csv, json 파일로 내려받기도 가능하다.
 ### 아키텍처 의사결정 (Celery · Redis · Docker Compose)
 > [ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md)
 
-- 보안 분석은 CPU 바운드(Trivy/YARA)와 I/O 바운드(git clone/패키지 설치/LLM 호출)가 혼재되어 있어, FastAPI에서 동기 처리하면 응답 지연과 GIL 병목이 발생하였다.
+- 보안 분석은 CPU 바운드(Trivy/YARA) 작업과 I/O 바운드(git clone, 패키지 설치, LLM 호출) 작업이 섞여 있다. FastAPI에서 이걸 동기로 처리하면 응답이 지연되고 GIL 병목도 생긴다.
 - Celery 워커를 별도 프로세스로 분리하여 분석을 백그라운드에서 수행하고, FastAPI는 task_id 즉시 반환에 집중하도록 구조를 설계하였다.
 - RabbitMQ를 제거하고 Redis 1개로 브로커 + 캐시 + Pub/Sub 3가지 역할을 통합하여 인프라를 단순화하였다.
 - 5개 서비스 간 의존성(Redis → Backend/Worker → Frontend)을 Docker Compose의 `depends_on` + `healthcheck`로 실행 순서를 보장하였다.
