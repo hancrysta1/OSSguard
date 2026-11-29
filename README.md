@@ -179,6 +179,26 @@ csv, json 파일로 내려받기도 가능하다.
 
 <br>
 <br>
+
+### 마이페이지 — CI 연동 & 조치 트래킹 (2026-11-29 실제 화면) <br>
+
+위 "github 레포" 데모는 그 자리에서 한 번 분석하고 끝나는 화면이다. 마이페이지는 그 분석이
+날짜별로 쌓이고, 외부 CI가 자동으로 보고하고, 조치됐는지까지 추적되는 화면이다.
+
+**캘린더 — 날짜별 스캔 기록 (연속 스캔이 카드 하나로 묶이고, "더보기"로 전체 분석까지 연결)**
+
+![마이페이지 캘린더](docs/screenshots/mypage-calendar.png)
+
+**CI/CD 연동 설정 — 연결된 레포, 토큰, GitHub 계정 연동**
+
+![CI 연동 설정](docs/screenshots/mypage-ci-settings.png)
+
+**"직접 검색" 분석 결과 — SBOM·취약점·악성코드·AI Insights·라이선스 컴플라이언스 탭**
+
+![분석 결과 대시보드](docs/screenshots/analysis-result.png)
+
+<br>
+<br>
 <br>
 
 
