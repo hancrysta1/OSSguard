@@ -54,8 +54,41 @@ SCA 도구는 보통 "이미 신고된 취약점(CVE)"만 찾는다. 그래서 �
 ## 서비스 아키텍처
 
 > 모놀리식 아키텍처다. FastAPI + Celery가 하나의 코드베이스(`backend/`)를 공유한다. Redis → Backend → Worker 순으로 서비스 간 의존성이 있어 실행 순서 보장이 필요하므로, Docker Compose로 `depends_on` + `healthcheck` 기반 순서 실행을 구성하였다.
+>
+> 아래는 실제 구조를 그대로 옮긴 것이다. 이전에 올려둔 정적 이미지는 mypage/인증, 외부 CI 연동,
+> Sandbox Worker가 추가되기 전(5개 서비스 시절)에 만든 것이라 더 이상 정확하지 않아,
+> 마크다운 다이어그램으로 바꿔 코드와 항상 같이 갱신되게 했다.
 
-<img width="900" height="1940" alt="image" src="https://github.com/user-attachments/assets/b9c92c6e-9836-492d-93de-d8311892f640" />
+```mermaid
+graph TB
+    FE["Frontend (React)"]
+    BE["Backend (FastAPI)<br/>github / pypi_npm / ai / ws<br/>auth / github_repos / ingest / mypage"]
+    Redis[("Redis<br/>브로커 + 캐시 + Pub/Sub")]
+    W["Worker (Celery)<br/>github_analysis_task 등"]
+    SW["Sandbox Worker (Celery, 별도 큐)<br/>docker.sock 접근"]
+    Sandbox["격리 컨테이너<br/>(--network none, --cap-drop=ALL)"]
+    Ollama["Ollama (LLM)"]
+    DB[("SQLite<br/>User / ConnectedRepo / ScanSnapshot")]
+
+    CI["외부 레포의 GitHub Actions"]
+    TG["ghcr.io/.../ossguard-typosquat-guard"]
+    LG["ghcr.io/.../ossguard-license-gate"]
+
+    FE <-->|REST + WebSocket| BE
+    BE --> Redis
+    BE --> DB
+    W <--> Redis
+    SW <--> Redis
+    W -->|의심 신호가 있으면 에스컬레이션| SW
+    SW -->|docker run 격리 실행| Sandbox
+    W --> Ollama
+
+    CI --> TG
+    CI --> LG
+    TG -->|POST /ingest/snapshot| BE
+    LG -->|POST /ingest/snapshot| BE
+    BE -->|아직 안 돌린 커밋이면 트리거| W
+```
 
 
 <br>
