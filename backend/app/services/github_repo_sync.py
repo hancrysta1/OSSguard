@@ -17,31 +17,8 @@ from app.config import settings
 
 _WORKFLOW_PATH = ".github/workflows/ossguard.yml"
 _SECRET_NAME = "OSSGUARD_CI_TOKEN"
-
-# typosquat-guard CLI는 여기 없는 파일을 넘기면 `open()`이 FileNotFoundError를 던지고
-# 그대로 exit 2로 끝난다(오류를 무시하고 건너뛰지 않음, 실측 확인) — 그래서 "모든
-# 생태계 파일을 다 나열해두면 안전하다"가 아니라, **실제로 그 레포 루트에 있는 파일만**
-# 넘겨야 한다. 이 목록은 typosquat-guard/src/ossguard_typosquat_guard/parsers.py의
-# collect_dependencies()가 인식하는 파일명과 정확히 맞춘다.
-_KNOWN_DEPENDENCY_FILES = [
-    "requirements.txt", "pyproject.toml", "package.json",
-    "pom.xml", "build.gradle", "build.gradle.kts",
-]
-
-
-def detect_dependency_files(full_name: str, token: str | None = None) -> list[str]:
-    """레포 루트에 실제로 있는, typosquat-guard가 아는 의존성 파일만 골라낸다
-    (Spring Boot/Maven/Gradle 레포엔 pom.xml/build.gradle만 있고 requirements.txt
-    같은 건 당연히 없다 — 그걸 넘겼다간 CI가 그 자리에서 실패한다)."""
-    resp = httpx.get(
-        f"https://api.github.com/repos/{full_name}/contents/",
-        headers=_headers(token) if token else {"Accept": "application/vnd.github+json"},
-        timeout=15,
-    )
-    if resp.status_code != 200:
-        return []
-    names = {item.get("name") for item in resp.json() if isinstance(item, dict)}
-    return [f for f in _KNOWN_DEPENDENCY_FILES if f in names]
+_LICENSE_GATE_IMAGE = "ghcr.io/hancrysta1/ossguard-license-gate:latest"
+_TYPOSQUAT_GUARD_IMAGE = "ghcr.io/hancrysta1/ossguard-typosquat-guard:latest"
 
 
 def _headers(token: str) -> dict:
@@ -73,36 +50,58 @@ def has_ossguard_workflow(token: str, full_name: str) -> bool:
     return resp.status_code == 200
 
 
-def get_repo_visibility(full_name: str) -> bool:
-    """인증 없이도 공개 레포 여부는 바로 알 수 있다(공개 레포는 토큰 없이도 읽힘).
-    private이면 404(토큰 없이 접근 불가)로 떨어지므로, 그 자체가 "private 아니면
-    공개"를 뜻한다 — 반환값은 `is_public`."""
-    resp = httpx.get(f"https://api.github.com/repos/{full_name}", timeout=15)
-    return resp.status_code == 200 and not resp.json().get("private", True)
+def get_latest_run_id(token: str, full_name: str) -> int | None:
+    """그 레포에서 가장 최근에 실행된 워크플로의 run id. GitHub API가 최신순으로
+    돌려주므로 1개만 요청한다. 실행 기록이 아예 없으면(워크플로를 아직 한 번도
+    안 돌려봤으면) None — 그러면 재실행할 대상 자체가 없다."""
+    resp = httpx.get(
+        f"https://api.github.com/repos/{full_name}/actions/runs",
+        headers=_headers(token),
+        params={"per_page": 1},
+        timeout=15,
+    )
+    _raise_with_body(resp)
+    runs = resp.json().get("workflow_runs") or []
+    return runs[0]["id"] if runs else None
 
 
-def build_workflow_yaml(
-    files: list[str] | None = None,
-    ci_token_placeholder: str = f"${{{{ secrets.{_SECRET_NAME} }}}}",
-) -> str:
+def rerun_workflow(token: str, full_name: str, run_id: int) -> None:
+    """GitHub가 그 run의 모든 잡을 처음부터 다시 돈다. 이미 진행 중인 run을
+    재실행하면 GitHub가 403을 돌려준다 — 그대로 올려서 호출부가 구분하게 둔다."""
+    resp = httpx.post(
+        f"https://api.github.com/repos/{full_name}/actions/runs/{run_id}/rerun",
+        headers=_headers(token),
+        timeout=15,
+    )
+    _raise_with_body(resp)
+
+
+def build_workflow_yaml(ci_token_placeholder: str = f"${{{{ secrets.{_SECRET_NAME} }}}}") -> str:
     """안내문(수동)과 자동 커밋(자동) 양쪽이 같은 템플릿을 쓴다 — 둘이 달라지면
     "안내문대로 했는데 자동 연동이랑 다르다"는 혼란이 생기기 때문.
 
-    License Gate는 Syft 기반 SBOM이라 생태계를 안 가린다(Java/Maven/Gradle 포함) —
-    항상 포함. Typosquat Guard는 `files`가 실제로 있을 때만 포함한다 — 빈 리스트로
-    억지로 돌리면 (위 _KNOWN_DEPENDENCY_FILES 주석대로) CI가 그 자리에서 실패한다."""
+    GHCR에 퍼블리시해둔 Docker 이미지를 `docker run`으로 바로 돌린다 — `uses:
+    hancrysta1/OSSguard@main`처럼 이 레포 자신을 GitHub Action으로 참조하는
+    방식은 **OSSguard 레포가 private이라 외부 레포가 그 액션을 못 가져다 쓴다**
+    (실제로 다른 레포에 연동해보고 `Unable to resolve action` 오류로 확인함).
+    Docker 이미지는 레포 가시성과 무관하게 공개 가능해서(GHCR 패키지 자체의
+    가시성 설정, 실제로 인증 없이 pull해서 확인함) 이 문제가 없다 — 애초에 이
+    프로젝트를 pip install/docker pull 형태로 떼어낸 이유와 정확히 같다.
+
+    두 이미지 다 컨테이너 안에서 의존성 파일을 알아서 찾는다(docker-entrypoint.sh
+    참고) — Python/Node/Java/C# 전부 자동 인식이라 어느 생태계인지 따로 알려줄
+    필요가 없다.
+
+    `docker run`은 호스트(러너)의 환경변수를 자동으로 물려주지 않는다 — `-e
+    GITHUB_SHA`처럼 값 없이 이름만 주면 "지금 셸에 있는 값을 그대로 전달"하는
+    뜻이라, 이렇게 명시해야만 report.py의 _detect_ci_metadata()가 커밋/브랜치/
+    실행 링크를 알아낼 수 있다. 처음 Docker 방식으로 바꿨을 때 이걸 빠뜨려서
+    실제 스캔 기록에 commit_sha/ci_run_url이 전부 null로 찍히는 걸로 확인함
+    (2026-11-29)."""
     report_url = f"{settings.PUBLIC_API_URL}/ingest/snapshot"
-    typosquat_step = (
-        f"""
-      - name: Typosquat Guard
-        uses: hancrysta1/OSSguard/typosquat-guard@main
-        with:
-          files: {" ".join(files)}
-          report-url: {report_url}
-          report-token: {ci_token_placeholder}
-"""
-        if files
-        else ""
+    ci_context_env = (
+        "-e GITHUB_SHA -e GITHUB_REF_NAME -e GITHUB_SERVER_URL "
+        "-e GITHUB_REPOSITORY -e GITHUB_RUN_ID"
     )
     return f"""name: OSSGuard Check
 
@@ -118,12 +117,21 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: License Gate
-        uses: hancrysta1/OSSguard@main
-        with:
-          target: .
-          report-url: {report_url}
-          report-token: {ci_token_placeholder}
-{typosquat_step}"""
+        run: |
+          docker run --rm -v "${{{{ github.workspace }}}}:/workspace" \\
+            -e OSSGUARD_REPORT_URL="{report_url}" \\
+            -e OSSGUARD_REPORT_TOKEN="{ci_token_placeholder}" \\
+            {ci_context_env} \\
+            {_LICENSE_GATE_IMAGE}
+
+      - name: Typosquat Guard
+        run: |
+          docker run --rm -v "${{{{ github.workspace }}}}:/workspace" \\
+            -e OSSGUARD_REPORT_URL="{report_url}" \\
+            -e OSSGUARD_REPORT_TOKEN="{ci_token_placeholder}" \\
+            {ci_context_env} \\
+            {_TYPOSQUAT_GUARD_IMAGE}
+"""
 
 
 def _raise_with_body(resp: httpx.Response) -> None:
@@ -168,11 +176,9 @@ def push_ci_secret(token: str, full_name: str, raw_ci_token: str) -> None:
 
 
 def commit_workflow_file(token: str, full_name: str) -> None:
-    # 자동 연동 시점에 레포 루트를 실제로 읽어 어느 의존성 파일이 있는지 보고 YAML을
-    # 맞춘다(Spring Boot/Maven 레포면 pom.xml, Node면 package.json 등) — 하드코딩한
-    # 생태계 하나로 억지로 끼워 넣지 않는다.
-    files = detect_dependency_files(full_name, token)
-    yaml_content = build_workflow_yaml(files)
+    # Docker 이미지가 컨테이너 안에서 의존성 파일을 알아서 찾으므로(docker-entrypoint.sh),
+    # 레포가 어느 생태계인지 미리 알아내서 YAML에 박아둘 필요가 없다.
+    yaml_content = build_workflow_yaml()
     content_b64 = base64.b64encode(yaml_content.encode("utf-8")).decode("utf-8")
 
     # 같은 경로에 이미 파일이 있으면(재연동 등) GitHub Contents API가 `sha`를 요구한다 —

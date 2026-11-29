@@ -94,6 +94,13 @@ jobs:
           target: "."  # SBOM을 생성할 경로
 ```
 
+> **지금은 OSSguard 저장소가 private이라 이 방식이 안 됩니다.** GitHub Actions가
+> `uses: owner/repo@ref`로 다른 레포의 액션을 가져오려면 그 레포가 public이거나,
+> 같은 소유자의 Actions 공유 설정이 켜져 있어야 합니다 — 아니면 `Unable to resolve
+> action` 오류로 실패합니다(실제로 private 상태에서 겪고 확인함). OSSguard를
+> self-host하면서 이 레포도 public으로 바꿨다면 이 방식을 쓰셔도 되고, 그렇지
+> 않다면 위의 Docker 이미지 방식을 쓰세요 — 저장소 가시성과 무관하게 동작합니다.
+
 ## OSSGuard 마이페이지로 결과 보고 (선택)
 
 OSSGuard 계정에 레포를 연결하고 발급받은 토큰이 있다면, 환경변수만 넣어주면 스캔 결과가

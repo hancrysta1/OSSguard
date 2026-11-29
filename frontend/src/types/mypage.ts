@@ -51,3 +51,24 @@ export interface CalendarDayDto {
 }
 
 export type CalendarMonthDto = Record<string, CalendarDayDto>;
+
+export interface StillOpenFindingDto {
+  finding: string;
+  days_open: number | null;
+}
+
+export interface RemediationReportDto {
+  repo_id: number;
+  repo_full_name: string;
+  check_name: string;
+  latest_ran_at: string;
+  new: string[];
+  resolved: string[];
+  still_open: StillOpenFindingDto[];
+}
+
+export interface PendingAnalysisDto {
+  repo_full_name: string;
+  task_id: string;
+  github_url: string;
+}

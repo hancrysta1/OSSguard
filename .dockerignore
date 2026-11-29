@@ -1,7 +1,9 @@
-# 루트 컨텍스트로 빌드하게 되는 경우를 대비한 안전장치.
-# backend/.dockerignore, frontend/.dockerignore는 각자 컨텍스트(./backend, ./frontend)에만 적용되고
-# temp_docs/는 레포 루트에 있어 지금 구조에서는 어차피 포함될 수 없지만, 나중에 빌드 컨텍스트가
-# 바뀌어도 개인/스크래치 문서(temp_docs/)가 절대 이미지에 들어가지 않도록 명시한다.
+# 루트 컨텍스트로 빌드하게 되는 경우를 대비한 안전장치였는데, backend/worker/sandbox-worker가
+# 실제로 루트 컨텍스트로 전환됐다(typosquat-guard가 ../typosquat-guard 상대경로 의존이라
+# backend/ 단독 컨텍스트에선 안 보여서 빌드 자체가 실패했음, 2026-11-29). 빌드 컨텍스트가
+# 바뀌면 backend/.dockerignore는 더 이상 적용되지 않으므로, 거기 있던 제외 목록을 여기로
+# 옮겨왔다 — 특히 backend/data/(로컬 dev SQLite)가 이미지에 구워지면 빈 named volume이
+# 마운트될 때 그 파일로 자동 채워지는 버그가 재발한다.
 # docs/ 는 제외하지 않는다 — 공개 기술 문서라 배포에 포함돼도 된다.
 temp_docs/
 
@@ -9,3 +11,12 @@ temp_docs/
 node_modules/
 __pycache__/
 .venv/
+
+# backend/.dockerignore에서 옮겨온 것들
+backend/data/
+backend/flask/
+backend/exploitable-repo/
+backend/GongGuHaSong-Refactor/
+backend/*/_output/
+backend/.pytest_cache/
+backend/*.egg-info/

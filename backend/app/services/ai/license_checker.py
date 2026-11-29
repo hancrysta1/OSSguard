@@ -62,20 +62,48 @@ def _load_policy() -> dict:
     }
 
 
-def _active_exceptions(exceptions: list) -> list:
-    """만료된 예외를 걸러낸다. expires가 없으면 만료 없음."""
-    today = date.today()
-    active = []
+# license-gate(ossguard_license_gate.policy)와 같은 규율을 강제한다 — "사유와
+# 만료일이 없는 예외는 영구적인 구멍이 된다"는 원칙(docs/security/cicd-sca-insights.md
+# 아이디어 2). 이 둘은 서로 import하지 않는 별개 구현이라(license-gate는 OSSGuard
+# 내부 모듈에 의존하면 안 됨) 같은 수정을 양쪽에 각각 반영해야 한다.
+_MAX_EXCEPTION_DAYS = 90
+_EXPIRING_SOON_DAYS = 14
+
+
+def _validate_exceptions(exceptions: list, today: date) -> tuple[list, list, list]:
+    """예외를 (활성, 곧 만료, 무효) 세 그룹으로 나눈다 — 조용히 무시하지 않는다."""
+    active, expiring_soon, invalid = [], [], []
     for exc in exceptions:
-        expires = exc.get("expires")
-        if expires:
-            try:
-                if date.fromisoformat(str(expires)) < today:
-                    continue  # 만료됨 — 다시 BLOCK 대상
-            except ValueError:
-                pass  # 날짜 형식이 잘못되면 안전하게 예외를 무시(만료 취급하지 않음)
+        if not str(exc.get("reason", "")).strip():
+            invalid.append({**exc, "invalid_reason": "reason이 비어 있음 — 사유 없는 예외는 허용하지 않음"})
+            continue
+
+        expires_raw = exc.get("expires")
+        if not expires_raw:
+            invalid.append({**exc, "invalid_reason": "expires가 없음 — 영구 예외는 허용하지 않음"})
+            continue
+
+        try:
+            expires_date = date.fromisoformat(str(expires_raw))
+        except ValueError:
+            invalid.append({**exc, "invalid_reason": f"expires 날짜 형식이 잘못됨: {expires_raw}"})
+            continue
+
+        if expires_date < today:
+            continue  # 만료됨 — 다시 BLOCK 대상
+
+        days_left = (expires_date - today).days
+        if days_left > _MAX_EXCEPTION_DAYS:
+            invalid.append(
+                {**exc, "invalid_reason": f"expires가 오늘부터 {_MAX_EXCEPTION_DAYS}일보다 멀리 설정됨(현재 {days_left}일)"}
+            )
+            continue
+
+        if days_left <= _EXPIRING_SOON_DAYS:
+            expiring_soon.append({**exc, "days_left": days_left})
         active.append(exc)
-    return active
+
+    return active, expiring_soon, invalid
 
 
 def _find_exception(active_exceptions: list, package: str, license_id: str) -> dict | None:
@@ -99,7 +127,7 @@ def apply_license_policy(license_map: dict, unknown_licenses: list) -> dict:
     지우기" 대신 누가/왜 승인했는지가 남는 감사 가능한 예외 경로.
     """
     policy = _load_policy()
-    active_exceptions = _active_exceptions(policy["exceptions"])
+    active_exceptions, expiring_soon, invalid_exceptions = _validate_exceptions(policy["exceptions"], date.today())
 
     banned = []
     exempted = []
@@ -130,7 +158,7 @@ def apply_license_policy(license_map: dict, unknown_licenses: list) -> dict:
 
     if banned:
         result = "BLOCK"
-    elif review or unknown_licenses:
+    elif review or unknown_licenses or invalid_exceptions or expiring_soon:
         result = "REVIEW"
     else:
         result = "PASS"
@@ -139,6 +167,8 @@ def apply_license_policy(license_map: dict, unknown_licenses: list) -> dict:
         "result": result,
         "banned": banned,
         "review_required": review,
+        "invalid_exceptions": invalid_exceptions,
+        "exceptions_expiring_soon": expiring_soon,
         "unassessed_license_packages": unknown_licenses[:20],
         "exempted": exempted,
     }
@@ -321,6 +351,20 @@ def _build_recommendations(license_map, unknown_licenses, conflicts, categories,
             recs.append(
                 f"{exc['license']} ({exc['package']})는 예외 승인됨 — "
                 f"사유: {exc.get('reason', '')}, 승인자: {exc.get('approved_by', '')}{expires_note}"
+            )
+
+    if policy_verdict and policy_verdict.get("exceptions_expiring_soon"):
+        for exc in policy_verdict["exceptions_expiring_soon"]:
+            recs.append(
+                f"{exc.get('license')} ({exc.get('package')}) 예외가 {exc.get('days_left')}일 후 만료됩니다 — "
+                "만료되면 다시 BLOCK 대상이 되니 미리 갱신하거나 대안을 준비하세요."
+            )
+
+    if policy_verdict and policy_verdict.get("invalid_exceptions"):
+        for exc in policy_verdict["invalid_exceptions"]:
+            recs.append(
+                f"{exc.get('license')} ({exc.get('package')})에 등록된 예외가 무효합니다 — "
+                f"{exc.get('invalid_reason')}. 수정하지 않으면 이 예외는 적용되지 않습니다."
             )
 
     if policy_verdict and policy_verdict["banned"]:

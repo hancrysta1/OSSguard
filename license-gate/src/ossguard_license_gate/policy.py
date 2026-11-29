@@ -111,20 +111,52 @@ def detect_conflicts(license_map: dict[str, list[str]]) -> list[dict]:
     return conflicts
 
 
-def _active_exceptions(exceptions: list[dict]) -> list[dict]:
-    """만료된 예외를 걸러낸다. expires가 없으면 만료 없음."""
-    today = date.today()
-    active = []
+# 예외(waiver)에 규율을 강제한다 — "오탐이나 위험 수용 건은 사유와 만료일을 함께
+# 적어야 하고, 만료일이 없는 예외는 영구적인 구멍이 된다"는 원칙(docs/security/
+# cicd-sca-insights.md 아이디어 2). 상한을 안 두면 "만료일을 습관적으로 1년 뒤로
+# 적는 문화"가 생길 수 있어 최대 기간도 강제한다.
+_MAX_EXCEPTION_DAYS = 90
+_EXPIRING_SOON_DAYS = 14
+
+
+def _validate_exceptions(exceptions: list[dict], today: date) -> tuple[list[dict], list[dict], list[dict]]:
+    """예외를 (활성, 곧 만료, 무효) 세 그룹으로 나눈다.
+
+    조용히 무시하지 않는다 — "예외를 걸어뒀는데 왜 안 먹히지"를 나중에 디버깅하기
+    어렵게 만드는 게 가장 나쁜 실패 모드다. 무효 사유는 invalid_reason에 그대로 남긴다.
+    """
+    active, expiring_soon, invalid = [], [], []
     for exc in exceptions:
-        expires = exc.get("expires")
-        if expires:
-            try:
-                if date.fromisoformat(str(expires)) < today:
-                    continue  # 만료됨 — 다시 BLOCK 대상
-            except ValueError:
-                pass  # 날짜 형식이 잘못되면 안전하게 예외를 무시(만료 취급하지 않음)
+        if not str(exc.get("reason", "")).strip():
+            invalid.append({**exc, "invalid_reason": "reason이 비어 있음 — 사유 없는 예외는 허용하지 않음"})
+            continue
+
+        expires_raw = exc.get("expires")
+        if not expires_raw:
+            invalid.append({**exc, "invalid_reason": "expires가 없음 — 영구 예외는 허용하지 않음"})
+            continue
+
+        try:
+            expires_date = date.fromisoformat(str(expires_raw))
+        except ValueError:
+            invalid.append({**exc, "invalid_reason": f"expires 날짜 형식이 잘못됨: {expires_raw}"})
+            continue
+
+        if expires_date < today:
+            continue  # 만료됨 — 활성도 무효도 아닌, 그냥 더 이상 적용되지 않는 상태
+
+        days_left = (expires_date - today).days
+        if days_left > _MAX_EXCEPTION_DAYS:
+            invalid.append(
+                {**exc, "invalid_reason": f"expires가 오늘부터 {_MAX_EXCEPTION_DAYS}일보다 멀리 설정됨(현재 {days_left}일)"}
+            )
+            continue
+
+        if days_left <= _EXPIRING_SOON_DAYS:
+            expiring_soon.append({**exc, "days_left": days_left})
         active.append(exc)
-    return active
+
+    return active, expiring_soon, invalid
 
 
 def _find_exception(active_exceptions: list[dict], package: str, license_id: str) -> dict | None:
@@ -145,7 +177,9 @@ def apply_policy(license_map: dict[str, list[str]], unknown_licenses: list[str],
     """
     banned_set = set(policy.get("banned") or [])
     review_set = set(policy.get("review_required") or [])
-    active_exceptions = _active_exceptions(policy.get("exceptions") or [])
+    active_exceptions, expiring_soon, invalid_exceptions = _validate_exceptions(
+        policy.get("exceptions") or [], date.today()
+    )
 
     banned = []
     exempted = []
@@ -170,9 +204,12 @@ def apply_policy(license_map: dict[str, list[str]], unknown_licenses: list[str],
 
     review = [{"license": lic, "packages": pkgs} for lic, pkgs in license_map.items() if lic in review_set]
 
+    # 무효한 예외(사유 없음/만료일 없음/상한 초과)나 곧 만료되는 예외도 그 자체로
+    # REVIEW 대상이다 — 잘못 쓴 예외가 조용히 아무 일도 안 하고 넘어가면, 나중에
+    # 갑자기 BLOCK이 떠서야 문제를 알게 된다. 미리 보이게 한다.
     if banned:
         result = "BLOCK"
-    elif review or unknown_licenses:
+    elif review or unknown_licenses or invalid_exceptions or expiring_soon:
         result = "REVIEW"
     else:
         result = "PASS"
@@ -181,6 +218,8 @@ def apply_policy(license_map: dict[str, list[str]], unknown_licenses: list[str],
         "result": result,
         "banned": banned,
         "review_required": review,
+        "invalid_exceptions": invalid_exceptions,
+        "exceptions_expiring_soon": expiring_soon,
         "unassessed_license_packages": unknown_licenses[:20],
         # 위는 표시용으로 20개까지만 자른 목록이라, review_count처럼 "몇 건이길래
         # REVIEW가 됐는지" 세는 쪽에선 이 전체 개수를 써야 한다 — 20건 넘으면

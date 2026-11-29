@@ -63,6 +63,16 @@ def main(argv: list[str] | None = None) -> int:
         tool_version=__version__,
     )
 
+    if verdict["invalid_exceptions"]:
+        print(f"\n[경고] 무효한 예외 {len(verdict['invalid_exceptions'])}건 — 적용되지 않음:")
+        for exc in verdict["invalid_exceptions"]:
+            print(f"  {exc.get('package')}: {exc.get('invalid_reason')}")
+
+    if verdict["exceptions_expiring_soon"]:
+        print(f"\n[경고] 곧 만료되는 예외 {len(verdict['exceptions_expiring_soon'])}건:")
+        for exc in verdict["exceptions_expiring_soon"]:
+            print(f"  {exc.get('package')} ({exc.get('license')}): {exc.get('days_left')}일 후 만료 — 미리 갱신하세요")
+
     if verdict["result"] != "BLOCK":
         if verdict["review_required"]:
             print(f"검토 필요 라이선스 {len(verdict['review_required'])}건 (머지 차단 아님):")

@@ -118,7 +118,8 @@ def test_ingest_snapshot_review_count_falls_back_to_truncated_list_without_count
     db.close()
 
 
-def test_ingest_snapshot_stores_ci_tracking_metadata(client):
+def test_ingest_snapshot_stores_ci_tracking_metadata(client, monkeypatch):
+    monkeypatch.setattr("app.routers.ingest.github_analysis_task.delay", lambda url: type("T", (), {"id": "fake"})())
     resp = client.post(
         "/ingest/snapshot",
         headers={"Authorization": f"Bearer {client.ci_token}"},
@@ -143,6 +144,48 @@ def test_ingest_snapshot_stores_ci_tracking_metadata(client):
     assert snap.ci_run_url == "https://github.com/demo/repo/actions/runs/1"
     assert snap.tool_version == "0.1.0"
     db.close()
+
+
+def test_ingest_snapshot_triggers_ai_analysis_once_per_commit(client, monkeypatch):
+    # license_policy/typosquatting 둘 다 같은 커밋에 대해 따로 보고하므로, "직접 검색"과
+    # 같은 전체 분석(github_analysis_task)이 커밋당 한 번만 트리거돼야 한다.
+    calls = []
+    monkeypatch.setattr(
+        "app.routers.ingest.github_analysis_task.delay",
+        lambda url: (calls.append(url), type("T", (), {"id": "task-1"})())[1],
+    )
+
+    for check_name in ("license_policy", "typosquatting"):
+        resp = client.post(
+            "/ingest/snapshot",
+            headers={"Authorization": f"Bearer {client.ci_token}"},
+            json={"verdict": "PASS", "result": {}, "check_name": check_name, "commit_sha": "same-commit"},
+        )
+        assert resp.status_code == 200
+
+    assert calls == ["https://github.com/demo/repo"]
+
+    db = client.test_session_factory()
+    from app.db.models import ScanSnapshot
+
+    ai_snapshots = db.query(ScanSnapshot).filter_by(check_name="ai_analysis").all()
+    assert len(ai_snapshots) == 1
+    assert ai_snapshots[0].commit_sha == "same-commit"
+    db.close()
+
+
+def test_ingest_snapshot_skips_ai_analysis_trigger_without_commit_sha(client, monkeypatch):
+    # commit_sha가 없으면(옛 CI 도구 버전) 같은 커밋인지 구분할 방법이 없어 건너뛴다.
+    calls = []
+    monkeypatch.setattr("app.routers.ingest.github_analysis_task.delay", lambda url: calls.append(url))
+
+    resp = client.post(
+        "/ingest/snapshot",
+        headers={"Authorization": f"Bearer {client.ci_token}"},
+        json={"verdict": "PASS", "result": {}},
+    )
+    assert resp.status_code == 200
+    assert calls == []
 
 
 def test_ingest_snapshot_rejects_invalid_token(client):

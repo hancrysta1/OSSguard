@@ -26,3 +26,24 @@ class SnapshotDetailOut(SnapshotSummaryOut):
 class CalendarDayOut(BaseModel):
     count: int
     worst_verdict: str
+
+
+class StillOpenFindingOut(BaseModel):
+    finding: str
+    days_open: int | None = None
+
+
+class RemediationReportOut(BaseModel):
+    repo_id: int
+    repo_full_name: str
+    check_name: str
+    latest_ran_at: datetime
+    new: list[str]
+    resolved: list[str]
+    still_open: list[StillOpenFindingOut]
+
+
+class PendingAnalysisOut(BaseModel):
+    repo_full_name: str
+    task_id: str
+    github_url: str

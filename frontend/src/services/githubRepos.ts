@@ -15,3 +15,8 @@ export const getAutoConnectLoginUrl = async (fullName: string): Promise<string> 
   const res = await api.post("/github-repos/auto-connect/login", { full_name: fullName });
   return res.data.authorization_url;
 };
+
+export const getRerunLoginUrl = async (fullName: string): Promise<string> => {
+  const res = await api.post("/github-repos/rerun/login", { full_name: fullName });
+  return res.data.authorization_url;
+};
