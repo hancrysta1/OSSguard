@@ -87,7 +87,7 @@
 | 진행률 | task_id 폴링 | WebSocket Push (Redis Pub/Sub) |
 | 프론트 연동 | REST API | REST API + WebSocket(실시간) |
 | CI/CD | Jenkins (NCP 서버에서 Docker 컨테이너로 실행) | — |
-| 배포 | NCP + Nginx(SSL) + Docker Compose + Vercel(프론트) | Docker Compose 전체 서비스(5개) |
+| 배포 | NCP + Nginx(SSL) + Docker Compose + Vercel(프론트) | Docker Compose 전체 서비스(6개) |
 | LLM | 없음 | Ollama (Celery 파이프라인 내 자동 호출) |
 
 <br>
@@ -104,6 +104,15 @@
 <br>
 
 ## 주요 성과
+
+숫자만 나열하면 전체 범위가 안 보여서, [CIS Software Supply Chain Security
+Guide](https://www.cisecurity.org/insights/white-papers/supply-chain-security-guide)의 분류
+(Source Code / Build Pipelines / Dependencies / Artifacts / Deployment / Observability) 기준으로
+어느 영역을 다뤘는지 먼저 정리한다. **Dependencies**(SCA·라이선스 판정·타이포스쿼팅),
+**Build Pipelines**(CI 게이트), **Observability**(조치 트래킹·알림·캘린더), **Deployment**
+(Sandbox Worker 동적 분석·격리 통제) 4개 영역은 실제로 구현하고 검증까지 했다. **Artifacts**
+(SBOM)는 생성까지만 하고 서명·프로버넌스는 구현하지 않았고, **Source Code**(정적 코드 리뷰)는
+LLM 기반 악성코드 탐지로 일부만 다룬다 — 전 영역을 다 커버한다고 주장하진 않는다.
 
 | 영역 | 지표 | Before | After |
 |------|------|--------|-------|
@@ -181,7 +190,7 @@ csv, json 파일로 내려받기도 가능하다.
 - 보안 분석은 CPU 바운드(Trivy/YARA)와 I/O 바운드(git clone/패키지 설치/LLM 호출)가 혼재되어 있어, FastAPI에서 동기 처리하면 응답 지연과 GIL 병목이 발생하였다.
 - Celery 워커를 별도 프로세스로 분리하여 분석을 백그라운드에서 수행하고, FastAPI는 task_id 즉시 반환에 집중하도록 구조를 설계하였다.
 - RabbitMQ를 제거하고 Redis 1개로 브로커 + 캐시 + Pub/Sub 3가지 역할을 통합하여 인프라를 단순화하였다.
-- 5개 서비스 간 의존성(Redis → Backend/Worker → Frontend)을 Docker Compose의 `depends_on` + `healthcheck`로 실행 순서를 보장하였다.
+- 6개 서비스 간 의존성(Redis → Backend/Worker/Sandbox-Worker → Frontend)을 Docker Compose의 `depends_on` + `healthcheck`로 실행 순서를 보장하였다.
 
 ### 타이포스쿼팅 탐지 고도화
 > [SECURITY_ENHANCEMENT.md](docs/SECURITY_ENHANCEMENT.md)
@@ -193,8 +202,8 @@ csv, json 파일로 내려받기도 가능하다.
 ### 악성코드 LLM 2단계 필터링 & 성능 최적화
 > [SECURITY_ENHANCEMENT.md](docs/SECURITY_ENHANCEMENT.md) · [malware-detection-optimization.md](docs/malware-detection-optimization.md)
 
-- 키워드 매칭만으로는 테스트 코드의 `SECRET_KEY="test"`를 하드코딩 키로 오탐하는 문제가 있었다 (FP Rate 20%).
-- LLM(Ollama) 2차 판단을 추가하여 "테스트 코드인지 실제 악성인지" 판별하도록 하였다 → FP Rate 10%로 개선.
+- 키워드 매칭만으로는 테스트 코드의 `SECRET_KEY="test"`를 하드코딩 키로 오탐하는 문제가 있었다 (FP Rate 20%, Precision 83.3%).
+- LLM(Ollama) 2차 판단을 추가하여 "테스트 코드인지 실제 악성인지" 판별하도록 하였다 → FP Rate 10%, Precision 90.9%로 개선.
 - Flask 실적용 시 11건 오탐 중 9건을 제거하였다.
 - YARA 룰 컴파일을 파일별 200회 → 1회로 최적화하고, LLM 호출을 `ThreadPoolExecutor(4)`로 병렬화하여 분석 시간을 11분 42초 → ~3분 30초로 단축하였다.
 
@@ -261,9 +270,11 @@ csv, json 파일로 내려받기도 가능하다.
 ### 동적 분석 — Sandbox Worker (RFC-0002)
 > [docs/security/sandbox-worker-explained.md](docs/security/sandbox-worker-explained.md) · [docs/RFC-0002-sandbox-worker.md](docs/RFC-0002-sandbox-worker.md)
 
-- SCA(CVE 대조)는 "이미 신고된 취약점"만 찾기 때문에, 오늘 올라온 타이포스쿼팅·악성 패키지는 CVE가 없어 그대로 통과한다는 구조적 공백을 메우기 위해, 패키지를 Docker 격리 환경에서 실제로 설치해보고 설치 스크립트의 행동(네트워크 시도/민감 경로 접근/셸 실행)을 관찰하는 동적 분석을 추가하였다.
+- 악성 여부를 확실히 알려면 설치 스크립트를 실제로 실행해 "뭘 하는지" 봐야 하는데, 그 실행 자체가 위험하다(진짜 악성이면 실제 네트워크 연결·자격증명 탈취·셸 실행이 그대로 일어난다) — 그래서 "뭘 시도해도 실제로는 아무 일도 안 일어나는" 일회용 격리 환경이 필요했다. SCA(CVE 대조)는 "이미 신고된 취약점"만 찾기 때문에, 오늘 올라온 타이포스쿼팅·악성 패키지는 CVE가 없어 그대로 통과한다는 구조적 공백도 있어, 패키지를 Docker 격리 환경에서 실제로 설치해보고 설치 스크립트의 행동(네트워크 시도/민감 경로 접근/셸 실행)을 관찰하는 동적 분석을 추가하였다.
 - `--network none` + `--cap-drop=ALL` + 리소스 제한(`--memory`/`--pids-limit`) 격리 통제를 가정이 아니라 실제 공격(연결 시도, anti-forensics용 로그 삭제, 포크 폭탄, 메모리 폭탄, raw socket 생성)으로 침투 테스트해 전부 차단을 확인하였다.
 - 정적 분석(YARA/LLM)이 의심 신호를 준 패키지만 동적 분석으로 올리는 계층적 에스컬레이션 구조로, 모든 패키지에 매번 돌리지 않는다.
+- strace 원시 로그를 clean/suspicious/malicious로 판정하는 로직(`behavior_rules.py`)은 참고할 범용 오픈소스 도구가 없어 직접 설계했다. 가설로 추가한 신호(읽기전용 파일시스템 쓰기 거부)는 정상 패키지(`six`)로 실제 설치해보니 `__pycache__` 캐싱 시도가 전부 걸리는 순수 노이즈로 드러나 제거했고, `socket()` 생성 자체도 IPv6 지원 확인용 호출이 흔해 오탐을 일으켜 `connect`/`sendto`(실제 연결 시도)로 범위를 좁혔다 — 설계 문서가 아니라 정상 패키지 실측으로 신호를 가려냈다.
+- 정적 분석과 별도로, `docker.sock`에 접근하는 이 분석만 Celery 워커·큐를 분리했다(`worker` vs `sandbox-worker`) — 격리가 뚫렸을 때 블라스트 레이디어스를 호스트 Docker 데몬 접근 권한이 있는 프로세스 하나로 한정하기 위해서다. RFC-0002 §10은 운영 배치 시 이 워커를 아예 다른 호스트로 분리하라고 규정한다.
 
 ### 오픈소스 반입 거버넌스 — SBOM 품질 점수 & 라이선스 예외 규율
 > [docs/security/sbom-vex-insights.md](docs/security/sbom-vex-insights.md) · [docs/security/cicd-sca-insights.md](docs/security/cicd-sca-insights.md)
@@ -274,20 +285,28 @@ csv, json 파일로 내려받기도 가능하다.
 - SCA는 보통 "스캔"에서 끝나고 "그 발견이 조치됐는지"는 별도 트래킹이 필요하다는 공백을 메우기 위해, 연결된 레포의 같은 체크 종류(라이선스/타이포스쿼팅) 연속 스캔을 비교해 신규/해결/진행 중(+미해결 경과일)으로 분류하는 조치 트래킹(`/mypage/remediation`)을 추가하였다. 표시용으로 20개까지 잘리는 라이선스 미판별 목록처럼 신뢰할 수 없는 신호는 일부러 트래킹 대상에서 제외하였다.
 
 ### 배포는 아직 안 했다 — 다음 단계로 생각 중인 것
+> [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — 실제 작업 순서(계정 생성부터 검증까지)
 
 지금까지는 전부 로컬 개발 환경에서 돌리고, 외부 CI가 결과를 보고받을 수 있게 할 때만 임시 터널(cloudflared)을 썼다 — 실제 서버에 올라가 있는 상태는 아니다.
 
-다음 단계로는 서버리스보다 **상시 켜둔 작은 서버 하나에 지금 이 docker-compose 전체(backend·worker·redis·ollama)를 그대로 올리는 쪽**을 생각하고 있다. 완전 서버리스로 가려면 Ollama를 외부 LLM API로 바꿔야 하는데, 그건 "코드를 외부로 안 보낸다"는 지금까지의 설계 원칙과 어긋난다. 이 프로젝트 규모(트래픽이 많지 않은 개인 프로젝트)에서는 서버 한 대를 상시 켜두는 비용보다, 그 원칙을 포기하고 아키텍처를 다시 짜는 비용이 더 크다고 판단했다. 비용은 Oracle Cloud의 영구 무료 티어(Ampere A1, 최대 4코어·24GB RAM)로 충분히 감당할 수 있을 것으로 보고 있다.
+다음 단계로는 서버리스보다 **백엔드 전체(backend·worker·redis·ollama)를 Oracle Cloud 영구 무료 티어(Ampere A1, 최대 4코어·24GB RAM) VM 하나에, 프런트엔드는 Vercel에** 올리는 하이브리드로 가기로 했다. 완전 서버리스로 가려면 Ollama를 외부 LLM API로 바꿔야 하는데, 그건 "코드를 외부로 안 보낸다"는 지금까지의 설계 원칙과 어긋난다.
+
+다만 이 프로젝트는 실사용자가 있는 서비스가 아니라 포트폴리오/데모용이라, VM을 24시간 상시 켜둘 필요는 없다고 판단했다 — Oracle Always Free는 꺼놔도 과금이 0원이라 "비용 낭비"는 아니지만, 아무도 안 쓰는 동안 인터넷에 노출된 서버를 계속 관리해야 하는 운영 부담은 실제로 든다. 그래서 **VM은 평소엔 꺼두고 데모·면접처럼 보여줄 일이 있을 때만 켜는 방식**으로 운영할 계획이다(단, 상시 연동 중인 외부 레포의 CI는 VM이 꺼진 동안엔 결과를 못 보낸다는 트레이드오프가 있다).
 
 <br>
 
 ## 실행 방법
 
 ```bash
-# 1. 전체 서비스 실행
-docker-compose up -d
+# 1. 환경변수 준비 (최초 1회) — JWT_SECRET이 없으면 docker-compose가 거부한다
+cp .env.example .env
+# .env에서 OSSGUARD_JWT_SECRET을 `openssl rand -hex 32` 결과로 채운다
+# (마이페이지/GitHub 연동을 쓰려면 OSSGUARD_GITHUB_CLIENT_ID/SECRET도 채운다 — .env.example 주석 참고)
 
-# 2. LLM 모델 다운로드 (최초 1회)
+# 2. 전체 서비스 실행
+docker-compose up -d --build
+
+# 3. LLM 모델 다운로드 (최초 1회)
 docker exec ossguard-ollama-1 ollama pull llama3.2:1b
 ```
 
@@ -299,11 +318,16 @@ docker exec ossguard-ollama-1 ollama pull llama3.2:1b
 
 ### 환경변수
 
+전체 목록과 설명은 [.env.example](.env.example)이 기준이다. 그중 동작에 필수인 것만 추리면:
+
 | 변수 | 기본값 | 설명 |
 |------|--------|------|
+| `OSSGUARD_JWT_SECRET` | 없음 (필수) | 마이페이지 로그인 세션 서명 키. 비어 있으면 docker-compose가 기동을 거부한다 |
 | `OSSGUARD_REDIS_HOST` | redis | Redis 호스트 |
 | `OSSGUARD_OLLAMA_HOST` | http://ollama:11434 | Ollama 호스트 |
 | `OSSGUARD_OLLAMA_MODEL` | llama3.2:1b | 사용할 LLM 모델 |
+| `OSSGUARD_GITHUB_CLIENT_ID` / `_SECRET` | 없음 | GitHub 로그인·레포 CI 자동 연동용 OAuth App (없으면 그 기능만 비활성) |
+| `OSSGUARD_PUBLIC_API_URL` | http://localhost:8000 | 외부 CI/브라우저가 이 백엔드에 닿을 주소 — 로컬 전용이면 기본값으로 충분 |
 
 ### 벤치마크
 
@@ -325,39 +349,49 @@ bash tests/benchmark/run_llm_final.sh
 ## 프로젝트 구조
 
 ```
-ossguard/
+OSSguard/
 ├── backend/
 │   ├── app/
-│   │   ├── main.py                    # FastAPI 앱 (v2.0.0)
-│   │   ├── config.py                  # 환경변수 설정
+│   │   ├── main.py                       # FastAPI 앱
+│   │   ├── config.py                     # 환경변수 설정
 │   │   ├── routers/
-│   │   │   ├── github.py              # GitHub 저장소 분석 API
-│   │   │   ├── pypi_npm.py            # PyPI/npm 패키지 분석 + 사전검사
-│   │   │   ├── ai.py                  # AI 보안 분석 (요약, 수정 제안, 챗봇) — GitHub·PyPI/npm 공통
-│   │   │   └── ws.py                  # WebSocket 실시간 진행률
+│   │   │   ├── github.py                 # GitHub 저장소 분석 API
+│   │   │   ├── pypi_npm.py               # PyPI/npm 패키지 분석 + 사전검사
+│   │   │   ├── ai.py                     # AI 보안 분석 (요약, 수정 제안, 챗봇)
+│   │   │   ├── ws.py                     # WebSocket 실시간 진행률
+│   │   │   ├── auth.py                   # GitHub OAuth 로그인/콜백
+│   │   │   ├── github_repos.py           # 외부 레포 자동/수동 CI 연동
+│   │   │   ├── ingest.py                 # CI로부터 스캔 결과 수신 (/ingest/snapshot)
+│   │   │   ├── repos.py / mypage.py      # 연결된 레포 관리, 마이페이지 API(조치 트래킹 등)
 │   │   ├── services/
-│   │   │   ├── sbom.py                # SBOM 생성 (Syft)
-│   │   │   ├── sca.py                 # CVE 스캔 (Trivy)
-│   │   │   ├── malware.py             # 악성코드 탐지 (키워드 + YARA)
-│   │   │   ├── typosquatting.py       # 타이포스쿼팅 (4종 알고리즘)
-│   │   │   ├── dependency_confusion.py # 디펜던시 컨퓨전
-│   │   │   ├── mitre.py               # CVE → CAPEC/CWE 라벨 매핑 (cve.circl.lu)
-│   │   │   └── ai/                    # AI 서비스 (llm_sast, risk_scorer 등)
+│   │   │   ├── sbom.py / sbom_quality.py # SBOM 생성(Syft) + 품질 점수
+│   │   │   ├── sca.py                    # CVE 스캔 (Trivy)
+│   │   │   ├── malware.py                # 악성코드 탐지 (키워드 + YARA + LLM)
+│   │   │   ├── typosquatting.py          # 타이포스쿼팅 (4종 알고리즘)
+│   │   │   ├── dependency_confusion.py   # 디펜던시 컨퓨전
+│   │   │   ├── mitre.py                  # CVE → CAPEC/CWE 라벨 매핑
+│   │   │   ├── github_repo_sync.py       # CI 워크플로 생성, GitHub Actions API 연동
+│   │   │   ├── remediation_tracking.py   # 연속 스캔 비교 → 신규/해결/진행 중 분류
+│   │   │   ├── sandbox/                  # 동적 분석(Sandbox Worker) 격리 실행·행동 규칙
+│   │   │   └── ai/                       # AI 서비스 (llm_sast, risk_scorer 등)
 │   │   └── workers/
-│   │       ├── tasks.py               # Celery 분석 파이프라인
-│   │       └── celery_app.py          # Celery 설정
-│   ├── yara_rules/                    # YARA 룰 파일 12개
-│   └── tests/benchmark/              # 벤치마크 스크립트
+│   │       ├── tasks.py                  # Celery 분석 파이프라인 (worker 큐)
+│   │       ├── sandbox_tasks.py          # 동적 분석 작업 (sandbox-worker 전용 큐)
+│   │       └── celery_app.py             # Celery 설정
+│   ├── yara_rules/                       # YARA 룰 파일
+│   └── tests/benchmark/                  # 벤치마크 스크립트
+├── typosquat-guard/                      # 타이포스쿼팅 탐지 — 독립 PyPI/Docker 패키지
+├── license-gate/                         # 라이선스 반입 정책 판정 — 독립 PyPI/Docker 패키지
 ├── frontend/
 │   └── src/
-│       ├── pages/                     # HomePage, AnalysisPage
-│       ├── components/                # 차트, 테이블, 진행률 등
-│       ├── services/                  # API 클라이언트
-│       ├── contexts/                  # Analysis, Theme, WebSocket
-│       └── hooks/                     # useAnalysis, useWebSocket 등
-├── before/                            # 통합 이전 프로토타입 3종 (비교·회고용)
-├── docs/                              # 기술 문서
-├── docker-compose.yml                 # 5개 서비스 오케스트레이션
+│       ├── pages/                        # HomePage, AnalysisPage, mypage-tabs/
+│       ├── components/                   # 차트, 테이블, 진행률, mypage/ 등
+│       ├── services/                     # API 클라이언트
+│       ├── contexts/                     # Analysis, Theme, WebSocket
+│       └── hooks/                        # useAnalysis, useWebSocket 등
+├── before/                               # 통합 이전 프로토타입 3종 (비교·회고용)
+├── docs/                                 # 기술 문서 (RFC, 트러블슈팅, 배포 가이드 등)
+├── docker-compose.yml                    # 6개 서비스 오케스트레이션
 └── README.md
 ```
 
