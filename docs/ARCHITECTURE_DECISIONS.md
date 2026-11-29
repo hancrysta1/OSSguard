@@ -4,7 +4,7 @@
 
 ---
 
-## 1. 왜 Celery인가 — FastAPI와 분석 워커의 분리
+## 1. 왜 Celery인가: FastAPI와 분석 워커의 분리
 
 ### 문제
 
@@ -54,10 +54,10 @@ Celery `--concurrency` 값은 하나의 워커 프로세스가 동시에 처리�
 
 ```
 Celery Worker (concurrency=4)
-  ├── Task 1: Flask 분석 중 (YARA 스캔 — CPU)
-  ├── Task 2: Django 분석 중 (git clone 대기 — I/O)
-  ├── Task 3: requests 분석 중 (LLM 판단 대기 — I/O)
-  └── Task 4: numpy 분석 중 (Trivy 스캔 — CPU)
+  ├── Task 1: Flask 분석 중 (YARA 스캔, CPU)
+  ├── Task 2: Django 분석 중 (git clone 대기, I/O)
+  ├── Task 3: requests 분석 중 (LLM 판단 대기, I/O)
+  └── Task 4: numpy 분석 중 (Trivy 스캔, CPU)
 ```
 
 CPU 바운드 작업과 I/O 바운드 작업이 동시에 실행되므로, CPU가 유휴 상태인 I/O 대기 시간을 다른 작업이 활용할 수 있다.
@@ -76,7 +76,7 @@ CPU 바운드 작업과 I/O 바운드 작업이 동시에 실행되므로, CPU�
 ### 문제
 
 - RabbitMQ + Redis 두 서비스를 운영해야 하는 관리 부담
-- 원본에서 RabbitMQ는 Celery 브로커 역할만 수행 — 고급 기능(라우팅, 우선순위 큐 등)을 사용하지 않음
+- 원본에서 RabbitMQ는 Celery 브로커 역할만 수행했다. 고급 기능(라우팅, 우선순위 큐 등)은 사용하지 않았다
 - 리팩토링에서 WebSocket 실시간 진행률을 위한 Pub/Sub이 추가로 필요
 
 ### 결정
@@ -93,7 +93,7 @@ Redis 1개로 3가지 역할을 통합하였다.
 
 - 인프라 단순화: 서비스 1개 감소 (RabbitMQ 제거)
 - 상태 조회 시 DB/파일 접근 없이 메모리에서 즉시 응답 (레이턴시 최소화)
-- Pub/Sub으로 WebSocket 실시간 진행률 구현 — 별도 메시지 브로커 불필요
+- Pub/Sub으로 WebSocket 실시간 진행률을 구현해, 별도 메시지 브로커가 필요 없다
 
 ### 트레이드오프
 
@@ -102,7 +102,7 @@ Redis 1개로 3가지 역할을 통합하였다.
 
 ---
 
-## 4. 왜 Docker Compose인가 — 서비스 의존성과 실행 순서
+## 4. 왜 Docker Compose인가: 서비스 의존성과 실행 순서
 
 ### 문제
 
@@ -113,7 +113,7 @@ Redis 1개로 3가지 역할을 통합하였다.
 | Redis | 브로커 + 캐시 + Pub/Sub | 없음 (가장 먼저 기동) |
 | Backend (FastAPI) | HTTP 서버 | Redis 필요 |
 | Worker (Celery) | 비동기 분석 | Redis 필요 |
-| Sandbox Worker (Celery, 별도 큐) | 동적 분석(패키지 격리 설치·행동 관찰) | Redis 필요, 호스트 `docker.sock` 접근 |
+| Sandbox Worker (Celery, 별도 큐) | 동적 분석(패키지 격리 설치, 행동 관찰) | Redis 필요, 호스트 `docker.sock` 접근 |
 | Ollama | LLM 서비스 | 없음 |
 | Frontend (Nginx) | 정적 파일 + 리버스 프록시 | Backend 필요 |
 
@@ -139,11 +139,11 @@ backend:
 
 - `docker-compose up -d` 한 줄로 6개 서비스 순서대로 기동
 - 환경 변수, 네트워크, 볼륨을 `docker-compose.yml` 하나로 관리
-- 모놀리식 구조 유지 — Backend와 Worker는 동일한 `backend/` 코드베이스를 공유하며, 컨테이너 분리는 프로세스 역할(HTTP 서빙 vs 비동기 작업)을 나누기 위한 것
+- 모놀리식 구조는 유지했다. Backend와 Worker는 동일한 `backend/` 코드베이스를 공유하며, 컨테이너 분리는 프로세스 역할(HTTP 서빙 vs 비동기 작업)을 나누기 위한 것이다
 
 ---
 
-## 5. 서브태스크 타임아웃과 재시도 — 운영 안정성
+## 5. 서브태스크 타임아웃과 재시도: 운영 안정성
 
 ### 문제
 
@@ -151,8 +151,8 @@ backend:
 
 ### 결정
 
-- `subprocess.run(timeout=300)` — git clone, Trivy 등 외부 프로세스에 5분 타임아웃
-- `options={"num_predict": 10}` — LLM 응답 길이를 제한하여 무한 생성 방지
+- `subprocess.run(timeout=300)`: git clone, Trivy 등 외부 프로세스에 5분 타임아웃
+- `options={"num_predict": 10}`: LLM 응답 길이를 제한하여 무한 생성 방지
 - Celery 설정: `task_acks_late=True` (작업 완료 후 ACK), `worker_prefetch_multiplier=1` (한 번에 하나씩 가져옴)
 - LLM 호출 실패 시 `llm_verdict = None`으로 설정하고 1차 결과만 반환 (graceful degradation)
 

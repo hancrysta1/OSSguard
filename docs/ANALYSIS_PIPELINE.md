@@ -14,7 +14,7 @@ Clone → SBOM → SCA → CVE 분류 매핑(CAPEC/CWE) → 악성코드(YARA+LL
 
 ## 1. SBOM 생성 (Syft)
 
-**Software Bill of Materials** — 프로젝트에 포함된 모든 오픈소스 패키지의 이름, 버전, 라이선스를 목록화한다.
+**Software Bill of Materials**: 프로젝트에 포함된 모든 오픈소스 패키지의 이름, 버전, 라이선스를 목록화한다.
 
 - 출력 포맷: SPDX JSON
 - 공급망 가시성 확보의 첫 단계. SBOM이 없으면 "어떤 패키지가 들어있는지"조차 알 수 없다.
@@ -24,9 +24,9 @@ Clone → SBOM → SCA → CVE 분류 매핑(CAPEC/CWE) → 악성코드(YARA+LL
 
 ---
 
-## 2. SCA — 취약점 분석 (Trivy)
+## 2. SCA: 취약점 분석 (Trivy)
 
-**Software Composition Analysis** — SBOM을 기반으로 각 패키지의 알려진 취약점(CVE)을 NVD/OSV 데이터베이스에서 조회한다.
+**Software Composition Analysis**: SBOM을 기반으로 각 패키지의 알려진 취약점(CVE)을 NVD/OSV 데이터베이스에서 조회한다.
 
 - 심각도 분류: CRITICAL / HIGH / MEDIUM / LOW / UNKNOWN
 - 패치 가능한 버전이 있으면 업데이트 권고 목록 자동 생성
@@ -54,7 +54,7 @@ Clone → SBOM → SCA → CVE 분류 매핑(CAPEC/CWE) → 악성코드(YARA+LL
 
 소스코드에서 악의적 행위를 탐지한다. **2단계 구조**로 오탐을 최소화한다.
 
-### 1차 — 정적 분석 (키워드 + YARA)
+### 1차: 정적 분석 (키워드 + YARA)
 
 | 탐지 항목 | 대상 | 설명 |
 |-----------|------|------|
@@ -66,7 +66,7 @@ Clone → SBOM → SCA → CVE 분류 매핑(CAPEC/CWE) → 악성코드(YARA+LL
 
 - YARA 룰은 디렉토리 스캔 시 **한 번만 컴파일**하여 파일별 반복 컴파일을 방지 (200회 → 1회)
 
-### 2차 — LLM 오탐 필터링 (Ollama)
+### 2차: LLM 오탐 필터링 (Ollama)
 
 1차에서 플래그된 코드를 LLM에 전달하여 **"테스트 코드의 더미 키인지, 실제 악성인지"** 재판단한다.
 
@@ -104,9 +104,9 @@ Clone → SBOM → SCA → CVE 분류 매핑(CAPEC/CWE) → 악성코드(YARA+LL
 
 ### 실제 탐지 사례
 
-`browser-cookies3` — PyPI에 196회 다운로드된 악성 패키지. 비밀번호와 Discord 토큰을 탈취하는 코드가 포함되어 있었으나, 기존 로직(SequenceMatcher 1개 + 패키지 10개)으로는 탐지하지 못했다. 4종 알고리즘 적용 후 Char Insertion 알고리즘으로 탐지 성공.
+`browser-cookies3`는 PyPI에 196회 다운로드된 악성 패키지다. 비밀번호와 Discord 토큰을 탈취하는 코드가 포함되어 있었으나, 기존 로직(SequenceMatcher 1개 + 패키지 10개)으로는 탐지하지 못했다. 4종 알고리즘 적용 후 Char Insertion 알고리즘으로 탐지 성공.
 
-**성과**: Recall 50% → 100%, F1 Score 66.7% → 100% (표본 28개 — 악성 12 / 정상 16, Precision 100% 유지)
+**성과**: Recall 50% → 100%, F1 Score 66.7% → 100% (표본 28개, 악성 12 / 정상 16, Precision 100% 유지)
 
 > 한계: 같은 캠페인의 접미사형(`coloramapkgs`, `readmecolorama` 등 6개)은 오타가 아니라 브랜드명 뒤에 말을 붙이는 유형이라 현재 규칙으로 탐지되지 않는다.
 

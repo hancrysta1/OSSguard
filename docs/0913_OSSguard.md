@@ -1,6 +1,6 @@
-# OSSGuard — 오픈소스 공급망 보안 분석 플랫폼
+# OSSGuard: 오픈소스 공급망 보안 분석 플랫폼
 
-> SBOM · SCA · 악성코드 탐지(YARA + LLM 2단계) · 타이포스쿼팅(4종 알고리즘) · 디펜던시 컨퓨전 · AI 보안 리포트
+> SBOM, SCA, 악성코드 탐지(YARA + LLM 2단계), 타이포스쿼팅(4종 알고리즘), 디펜던시 컨퓨전, AI 보안 리포트
 >
 > 실제 보안 사고 사례(dYdX 공급망 공격, browser-cookies3 타이포스쿼팅)를 기반으로 탐지 엔진을 고도화한 프로젝트이다.
 
@@ -11,7 +11,7 @@
 | 항목 | 내용                                                          |
 |------|-------------------------------------------------------------|
 | 깃허브 | [github.com/TrustBOM](https://github.com/TrustBOM)          |
-| 원본 개발 | 2025.01 ~ 2025.03 (3명 — 보안, 프론트, 백엔드 中 백엔드 담당)              |
+| 원본 개발 | 2025.01 ~ 2025.03 (3명, 보안/프론트/백엔드 중 백엔드 담당)              |
 | 출전 | 재단법인 미래와소프트웨어 제5회 아이디어 공모전                                  |
 | 리팩토링 | 2026.01 ~ 2026.03 (1인, 백엔드 아키텍처 개선 + 보안 탐지 고도화 + 프론트엔드/인프라) |
 | 리팩토링 방식 | 아키텍처 설계, 기술 선택, 결과 검증은 직접 수행. 코드 작성은 AI 도구 활용.              |
@@ -20,7 +20,7 @@
 
 ## 서비스 아키텍처
 
-> **모놀리식 아키텍처** — FastAPI + Celery가 하나의 코드베이스(`backend/`)를 공유한다. Redis → Backend → Worker 순으로 의존성이 있어서 실행 순서를 보장해야 했고, Docker Compose의 `depends_on` + `healthcheck`로 그 순서를 구성했다.
+> 모놀리식 아키텍처다. FastAPI + Celery가 하나의 코드베이스(`backend/`)를 공유한다. Redis → Backend → Worker 순으로 의존성이 있어서 실행 순서를 보장해야 했고, Docker Compose의 `depends_on` + `healthcheck`로 그 순서를 구성했다.
 
 <img width="900" height="1940" alt="image" src="https://github.com/user-attachments/assets/b9c92c6e-9836-492d-93de-d8311892f640" />
 
@@ -28,16 +28,16 @@
 <br>
 
 ## 분석 파이프라인 상세
-> [ANALYSIS_PIPELINE.md](docs/ANALYSIS_PIPELINE.md) — 각 단계의 탐지 방식, 구현 위치, 성과를 상세히 설명한다.
+> [ANALYSIS_PIPELINE.md](docs/ANALYSIS_PIPELINE.md)에 각 단계의 탐지 방식, 구현 위치, 성과를 상세히 설명해두었다.
 
 | 단계 | 도구 | 역할 |
 |------|------|------|
-| **SBOM** | Syft | 프로젝트 내 모든 패키지의 이름·버전·라이선스를 SPDX JSON으로 목록화 |
+| **SBOM** | Syft | 프로젝트 내 모든 패키지의 이름, 버전, 라이선스를 SPDX JSON으로 목록화 |
 | **SCA** | Trivy | SBOM 기반으로 각 패키지의 알려진 CVE를 NVD/OSV에서 조회, 업데이트 권고 생성 |
 | **MITRE ATT&CK** | cve.circl.lu API | CVE → CAPEC(공격 패턴) / CWE(취약점 유형) 매핑으로 위협 성격 식별 |
 | **악성코드 1차** | YARA (13룰) + 키워드 | 위험 함수(`exec`, `eval`), 난독화(`base64`), 하드코딩 시크릿, 의심 파일명 탐지 |
-| **악성코드 2차** | Ollama (LLM) | 1차 플래그를 LLM이 재판단 — 테스트 더미인지, 실제 악성인지 분류 (FP 81.8% 제거) |
-| **타이포스쿼팅** | 4종 알고리즘 | Char Insertion · Char Swap · Levenshtein · SequenceMatcher로 100+개 인기 패키지 대조 |
+| **악성코드 2차** | Ollama (LLM) | 1차 플래그를 LLM이 재판단해 테스트 더미인지 실제 악성인지 분류 (FP 81.8% 제거) |
+| **타이포스쿼팅** | 4종 알고리즘 | Char Insertion, Char Swap, Levenshtein, SequenceMatcher로 100+개 인기 패키지 대조 |
 | **디펜던시 컨퓨전** | 내부 패키지 대조 | 내부 패키지명이 공개 레지스트리에 등록되어 외부 패키지로 대체되는 공격 탐지 |
 | **AI 위험도** | 가중 점수 산출 | CVE(60점) + 타이포(15점) + 디펜던시(15점) + 악성코드(10점) = 0~100점 등급화 |
 
@@ -86,7 +86,7 @@
 | API | 탭별 개별 API 따로 호출 | `/g_dashboard` 한 번에 전체 반환 |
 | 진행률 | task_id 폴링 | WebSocket Push (Redis Pub/Sub) |
 | 프론트 연동 | REST API | REST API + WebSocket(실시간) |
-| CI/CD | Jenkins (NCP 서버에서 Docker 컨테이너로 실행) | — |
+| CI/CD | Jenkins (NCP 서버에서 Docker 컨테이너로 실행) | 없음 |
 | 배포 | NCP + Nginx(SSL) + Docker Compose + Vercel(프론트) | Docker Compose 전체 서비스(5개) |
 | LLM | 없음 | Ollama (Celery 파이프라인 내 자동 호출) |
 
@@ -168,7 +168,7 @@ csv, json 파일로 내려받기도 가능하다.
 
 ## 기술적 의사결정 & 트러블슈팅
 
-### 아키텍처 의사결정 (Celery · Redis · Docker Compose)
+### 아키텍처 의사결정 (Celery, Redis, Docker Compose)
 > [ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md)
 
 - 보안 분석은 CPU 바운드(Trivy/YARA) 작업과 I/O 바운드(git clone, 패키지 설치, LLM 호출) 작업이 섞여 있다. FastAPI에서 이걸 동기로 처리하면 응답이 지연되고 GIL 병목도 생긴다.
@@ -179,12 +179,12 @@ csv, json 파일로 내려받기도 가능하다.
 ### 타이포스쿼팅 탐지 고도화
 > [SECURITY_ENHANCEMENT.md](docs/SECURITY_ENHANCEMENT.md)
 
-- 실제 악성 패키지 `browser-cookies3` (196회 다운로드, 비밀번호·Discord 토큰 탈취)를 기존 탐지 로직이 놓치는 것을 확인하였다.
+- 실제 악성 패키지 `browser-cookies3` (196회 다운로드, 비밀번호와 Discord 토큰 탈취)를 기존 탐지 로직이 놓치는 것을 확인하였다.
 - SequenceMatcher 1개 + 패키지 10개 → 4종 알고리즘(Levenshtein, Char Swap, Char Insertion, SequenceMatcher) + 100+개 패키지로 확장하였다.
-- Recall 50% → 100%, F1 Score 66.7% → 100%로 개선되었다 (표본 28개 — 악성 12 / 정상 16).
+- Recall 50% → 100%, F1 Score 66.7% → 100%로 개선되었다 (표본 28개, 악성 12 / 정상 16).
 
 ### 악성코드 LLM 2단계 필터링 & 성능 최적화
-> [SECURITY_ENHANCEMENT.md](docs/SECURITY_ENHANCEMENT.md) · [malware-detection-optimization.md](docs/malware-detection-optimization.md)
+> [SECURITY_ENHANCEMENT.md](docs/SECURITY_ENHANCEMENT.md), [malware-detection-optimization.md](docs/malware-detection-optimization.md)
 
 - 키워드 매칭만으로는 테스트 코드의 `SECRET_KEY="test"`를 하드코딩 키로 오탐하는 문제가 있었다 (FP Rate 20%).
 - LLM(Ollama) 2차 판단을 추가하여 "테스트 코드인지 실제 악성인지" 판별하도록 하였다 → FP Rate 10%로 개선.
