@@ -108,7 +108,7 @@ Clone → SBOM → SCA → CVE 분류 매핑(CAPEC/CWE) → 악성코드(YARA+LL
 
 **성과**: Recall 50% → 100%, F1 Score 66.7% → 100% (표본 28개, 악성 12 / 정상 16, Precision 100% 유지)
 
-> 한계: 같은 캠페인의 접미사형(`coloramapkgs`, `readmecolorama` 등 6개)은 오타가 아니라 브랜드명 뒤에 말을 붙이는 유형이라 현재 규칙으로 탐지되지 않는다.
+> 한계: 외부 리서치는 같은 캠페인의 접미사형 패키지(`coloramapkgs`, `readmecolorama` 등 6개, 오타가 아니라 브랜드명 뒤에 말을 붙이는 유형)도 언급했지만, 이 저장소의 벤치마크에는 그 유형의 테스트 케이스가 없어 실제로 탐지되는지는 확인하지 못했다. [docs/security/sbom-vex-insights.md](security/sbom-vex-insights.md)에 검증 상태를 그대로 남겨두었다.
 
 **구현**: `backend/app/services/typosquatting.py`
 
