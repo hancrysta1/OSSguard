@@ -47,7 +47,7 @@ Celery `--concurrency` 값은 하나의 워커 프로세스가 동시에 처리�
 `--concurrency=4`로 설정하였다.
 
 - 원본 프로젝트에서 `os.cpu_count() or 4`로 CPU 코어 수 기반 기본값을 사용
-- LLM 오탐 필터링에서 `ThreadPoolExecutor(max_workers=4)`로 Ollama 동시 호출 (I/O 대기 중 GIL이 풀려서 겹치는 동시성이며, 진짜 멀티코어 병렬은 아님)
+- LLM 오탐 필터링에서 `ThreadPoolExecutor(max_workers=4)`로 Ollama 동시 호출 (I/O 대기 중 GIL이 풀려서 겹치는 동시성이며, 진짜 멀티코어 병렬도 아니고 `asyncio` 기반 비동기도 아니다 — OS 스레드를 쓰는 세 번째 메커니즘)
 - Ollama 단일 인스턴스의 동시 처리 한계를 고려한 실용적 상한 — 실측해보니 이 한계가 생각보다 커서, 지금 운영 설정(Ollama `OLLAMA_NUM_PARALLEL` 기본값 1)에서는 클라이언트 스레드를 4개로 늘려도 체감 단축이 4.0%에 그친다. 서버가 요청을 1개씩 직렬 처리하기 때문이며, 자세한 내용은 [docs/malware-detection-optimization.md](malware-detection-optimization.md#6-실측-재검증--추정치는-과장되어-있었다) 참고.
 
 ### 구조

@@ -43,7 +43,7 @@ Clone → SBOM → SCA → CVE 분류 매핑(CAPEC/CWE) → 악성코드(YARA+LL
 - 예: `CVE-2023-XXXX` → CWE-79 (XSS) → CAPEC-86 (Cross-Site Scripting)
 - 보안팀이 우선순위를 정할 때 "이 CVE가 실제로 어떤 공격 시나리오에 해당하는지" 판단하는 근거가 된다.
 - 입력은 SCA가 뽑은 CVE ID 목록(중복 제거), 출력은 취약점마다 붙는 `mitre_attack` 라벨 문자열 한 개다. 값은 CAPEC 이름 → 없으면 CWE 설명 → 없으면 `Unknown` 순으로 채운다.
-- 외부 API(`cve.circl.lu`)를 `ThreadPoolExecutor(4)`로 동시 호출하여 다수의 CVE를 빠르게 매핑(I/O 대기 중 겹치는 동시성, 멀티코어 병렬은 아님)
+- 외부 API(`cve.circl.lu`)를 `ThreadPoolExecutor(4)`로 동시 호출하여 다수의 CVE를 빠르게 매핑(I/O 대기 중 겹치는 동시성 — 멀티코어 병렬도, `asyncio` 기반 비동기도 아님)
 - **ATT&CK 기법 ID(`T1059` 등)는 부여하지 않는다.** 소스코드를 스캔해 기법에 매핑하거나 실행 중 행위를 관찰하는 단계가 아니라, 이미 확정된 CVE에 분류 라벨을 덧붙이는 단계다.
 
 **구현**: `backend/app/services/mitre.py`
@@ -72,7 +72,7 @@ Clone → SBOM → SCA → CVE 분류 매핑(CAPEC/CWE) → 악성코드(YARA+LL
 
 - `SECRET_KEY="test"` 같은 개발용 설정을 오탐에서 제거
 - 판단 결과: `safe` / `malicious` / `null`(판단 불가) 라벨 부여
-- `ThreadPoolExecutor(4)`로 동시 호출해 속도 유지(I/O 대기 중 겹치는 동시성, 멀티코어 병렬은 아님)
+- `ThreadPoolExecutor(4)`로 동시 호출해 속도 유지(I/O 대기 중 겹치는 동시성 — 멀티코어 병렬도, `asyncio` 기반 비동기도 아님. 코드에 `async`/`await`가 없고 OS 스레드를 쓴다)
 - Ollama 서비스 미가동 시 LLM 단계를 건너뛰고 1차 결과만 반환 (graceful degradation)
 
 **성과**:
