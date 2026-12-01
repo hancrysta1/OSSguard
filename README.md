@@ -472,7 +472,8 @@ strace 원시 로그를 clean/suspicious/malicious로 판정하는 로직은 참
   이미지(GHCR)로 배포해, OSSGuard를 쓰지 않는 다른 프로젝트의 CI에도 그대로 가져다 쓸 수 있습니다.
 - 설계 문서: [RFC-0001](docs/RFC-0001-oss-intake-governance.md)(오픈소스 반입 거버넌스),
   [RFC-0002](docs/RFC-0002-sandbox-worker.md)(Sandbox Worker 동적 분석),
-  [RFC-0003](docs/RFC-0003-scada-ics-extension.md)(SCADA/ICS 생태계 확장),
+  [RFC-0003](docs/RFC-0003-scada-ics-extension.md)(PyPI/npm/Maven/NuGet 4개 생태계 지원은
+  이미 완료, 이 RFC는 아직 없는 SCADA 시뮬레이터 테스트 환경에 대한 제안),
   [ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md)(Celery, Redis, Docker Compose를
   왜 선택했는지).
 - 배포 가이드: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)(Oracle Cloud + Vercel 하이브리드
