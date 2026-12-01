@@ -7,7 +7,7 @@ PyPI/npm/NuGet은 편집 거리(Levenshtein), 글자 삽입/삭제, 글자 순�
 > **4종 생태계 모두 실제 오픈소스 산업용 SCADA 프로젝트로 검증했습니다**: PyScada(Python/Django),
 > SCADA-LTS(Java/Gradle, 1000+ star), RapidSCADA(C#/.NET)의 실제 의존성 파일을 그대로 가져와
 > 돌려봤고, 그 과정에서 실제 오탐(`h5py`↔`mypy`)과 실제 파싱 공백(Gradle의 변수 버전 연결)을
-> 찾아 고쳤습니다. 아래 각 섹션에 적어뒀습니다.
+> 찾아 고쳤습니다.
 
 ## 설치
 
