@@ -47,7 +47,7 @@ Celery `--concurrency` 값은 하나의 워커 프로세스가 동시에 처리�
 `--concurrency=4`로 설정하였다.
 
 - 원본 프로젝트에서 `os.cpu_count() or 4`로 CPU 코어 수 기반 기본값을 사용
-- LLM 오탐 필터링에서 `ThreadPoolExecutor(max_workers=4)`로 Ollama 병렬 호출
+- LLM 오탐 필터링에서 `ThreadPoolExecutor(max_workers=4)`로 Ollama 동시 호출 (I/O 대기 중 GIL이 풀려서 겹치는 동시성이며, 진짜 멀티코어 병렬은 아님)
 - Ollama 단일 인스턴스의 동시 처리 한계를 고려한 실용적 상한
 
 ### 구조

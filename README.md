@@ -131,11 +131,11 @@ graph TB
 |---|---|---|
 | 악성코드 탐지 | 키워드가 있으면 무조건 위험 판정 (오탐 20%) | 키워드 탐지 후 LLM이 "진짜 위험한가?" 재판단 (오탐 10%) |
 | 타이포스쿼팅 | 비교 대상 10개, 알고리즘 1개 (절반만 탐지) | 비교 대상 100+개, 알고리즘 4개 (표본 12건 전건 탐지) |
-| CVE 분류 매핑 | mitreapi 라이브러리로 직접 호출 | CVE → CAPEC/CWE 병렬 매핑 (파이프라인 내장) |
+| CVE 분류 매핑 | mitreapi 라이브러리로 직접 호출 | CVE → CAPEC/CWE 동시 매핑 (파이프라인 내장) |
 | 패키지 사전 검사 | 없음 (설치한 뒤에야 검사) | 설치 전에 먼저 검사 → 위험하면 설치 차단 |
 | AI 분석 | 없음 | 위험도 점수, 수정 제안, 라이선스 검증, 챗봇 |
 | 프론트엔드 | 페이지 구조만 존재, 더미 데이터 | 실제 API 연동, 차트/테이블/내보내기 완성 |
-| 분석 성능 | YARA 룰 파일별 반복 컴파일, LLM 없음 | YARA 1회 컴파일 + LLM 병렬화 (11분→3분30초, 70% 단축) |
+| 분석 성능 | YARA 룰 파일별 반복 컴파일, LLM 없음 | YARA 1회 컴파일 + LLM 동시 처리 (11분→3분30초, 70% 단축) |
 | 실시간 진행률 | 없음 | WebSocket으로 단계별 진행률 Push |
 
 <br>
@@ -148,7 +148,7 @@ graph TB
 | 서버 | FastAPI 2개 (GitHub :8000, PyPI/npm :8001) | FastAPI 1개 (라우터로 분리) |
 | Celery | 워커 2개 분리 (github_queue, pypi_npm_queue) | 워커 1개 (통합 파이프라인, concurrency=4) |
 | 브로커 | RabbitMQ (vhost 분리: github_vhost, pypi_npm_vhost) | Redis (브로커 + 캐시 + Pub/Sub 통합) |
-| CVE 분류 매핑 | mitreapi 라이브러리 직접 호출 | CVE → CAPEC/CWE 매핑 (병렬 HTTP, 파이프라인 내장) |
+| CVE 분류 매핑 | mitreapi 라이브러리 직접 호출 | CVE → CAPEC/CWE 매핑 (동시 HTTP, 파이프라인 내장) |
 | API | 탭별 개별 API 따로 호출 | `/g_dashboard` 한 번에 전체 반환 |
 | 진행률 | task_id 폴링 | WebSocket Push (Redis Pub/Sub) |
 | 프론트 연동 | REST API | REST API + WebSocket(실시간) |
@@ -286,7 +286,7 @@ GitHub 레포 분석 화면(SBOM, 취약점, 악성코드, AI Insights 탭 포�
 - 키워드 매칭만으로는 테스트 코드의 `SECRET_KEY="test"`를 하드코딩 키로 오탐하는 문제가 있었다 (FP Rate 20%, Precision 83.3%).
 - LLM(Ollama) 2차 판단을 추가하여 "테스트 코드인지 실제 악성인지" 판별하도록 하였다 → FP Rate 10%, Precision 90.9%로 개선.
 - Flask 실적용 시 11건 오탐 중 9건을 제거하였다.
-- YARA 룰 컴파일을 파일별 200회 → 1회로 최적화하고, LLM 호출을 `ThreadPoolExecutor(4)`로 병렬화하여 분석 시간을 11분 42초 → ~3분 30초로 단축하였다.
+- YARA 룰 컴파일을 파일별 200회 → 1회로 최적화하고, LLM 호출을 `ThreadPoolExecutor(4)`로 동시에 보내 분석 시간을 11분 42초 → ~3분 30초로 단축하였다. Ollama 호출이 I/O 바운드라 대기 중 GIL이 풀리면서 겹치는 동시성(concurrency)이며, 멀티코어로 동시 실행되는 병렬(parallel)이나 이벤트루프 기반 비동기(asyncio)는 아니다.
 - LLM을 쓰는 지점 9곳을 전수 점검하다가, 응답 파싱이 `"safe" in answer`를 먼저 검사해 모델이 `"unsafe"`라고 답해도 그 안에 `"safe"`가 부분 문자열로 들어있어 **정반대로 기록되는 버그**를 발견하였다. `"malicious"/"unsafe"` 검사를 `"safe"`보다 먼저 하도록 순서를 바꿔 수정하였다(참고용 필드라 최종 판정을 뒤집은 적은 없으나, 노출되면 거짓 안심을 줄 수 있었다).
 
 ### AI 코드 리뷰의 세 번째 축: CodeBERT, "꺼둔다"로 끝내지 않고 파인튜닝까지
