@@ -19,7 +19,7 @@ Ollama LLM에게 2차 판단을 맡긴다(`tasks.py`의 `_llm_filter_malware()`)
 
 - **런타임에만 드러나는 행동을 못 본다.** 코드가 실행되기 전까지는 `eval()`로 조립되는 페이로드,
   난독화가 풀린 뒤의 실제 동작, 조건부로만 실행되는 악성 분기를 알 수 없다.
-- 실제 공급망 공격 사례(`event-stream`, `ua-parser-js` 등)의 상당수는 **설치 시점 스크립트**
+- 실제 공급망 공격 사례([`event-stream`](https://blog.npmjs.org/post/180565383195/details-about-the-event-stream-incident), [`ua-parser-js`](https://www.cisa.gov/news-events/alerts/2021/10/22/malware-discovered-popular-npm-package-ua-parser-js) 등)의 상당수는 **설치 시점 스크립트**
   (`npm` `postinstall`, `setup.py`의 `install` 커맨드)에 악성 코드를 심는다. 이건 정적 분석으로
   패턴만 보면 "그냥 평범한 설치 스크립트"로 보이기 쉽다.
 
@@ -67,9 +67,9 @@ sequenceDiagram
 
 | 방식 | 격리 강도 | 운영 복잡도 | 이 프로젝트에서의 제약 | 채택 여부 |
 |---|---|---|---|---|
-| **일반 Docker 컨테이너**(권한만 최소화) | 약함: 커널 공유, 컨테이너 이스케이프 위험군 | 낮음 | 없음 | 기각. 악성코드를 "진짜로" 돌리는 용도로는 보안 여유가 부족 |
+| **일반 Docker 컨테이너**(권한만 최소화) | 약함: 커널 공유, 컨테이너 이스케이프 위험군(예: [CVE-2019-5736](https://ubuntu.com/security/CVE-2019-5736)) | 낮음 | 없음 | 기각. 악성코드를 "진짜로" 돌리는 용도로는 보안 여유가 부족 |
 | **Docker + seccomp/AppArmor + `--cap-drop=ALL` + `--network none`** | 중간: 커널은 공유하지만 호출 가능한 syscall/권한을 크게 줄임 | 낮음, 기존 Docker 인프라 그대로 재사용 | 없음, 로컬 Docker Desktop과 Oracle VM 전부 동일하게 동작 | **채택(MVP)** |
-| **gVisor(runsc)** | 강함: 유저스페이스 커널로 syscall을 가로채서 호스트 커널 노출을 최소화 | 중간: 런타임 설치 필요, Docker 명령은 거의 동일 | 설치 가능하면 문제없음 | 2단계 업그레이드 후보 |
+| **gVisor(runsc)** | 강함: 유저스페이스 커널로 syscall을 가로채서 호스트 커널 노출을 최소화([보안 모델](https://gvisor.dev/docs/architecture_guide/security/)) | 중간: 런타임 설치 필요, Docker 명령은 거의 동일 | 설치 가능하면 문제없음 | 2단계 업그레이드 후보 |
 | **Firecracker / Kata Containers(microVM)** | 가장 강함: 하드웨어 가상화 수준 격리 | 높음: KVM/중첩 가상화 필요 | **Oracle Cloud Always Free ARM VM과 로컬 Docker Desktop(Mac) 둘 다 중첩 가상화 지원이 불확실하다.** 이 프로젝트의 실제 배포 타깃과 안 맞을 위험이 큼 | 기각(지금은). 호스팅이 지원 확인되면 재검토 |
 | **외부 관리형 샌드박스 API(상용)** | 가장 강함(남의 책임) | 가장 낮음(연동만) | 비용 발생. "무료로 간다"는 이번 세션의 명시적 제약과 충돌 | 기각 |
 
@@ -154,7 +154,7 @@ Free 하이브리드)에서도 Always Free 한도 안에서 두 번째 VM으로 
   microVM 옵션으로 올려야 한다.
 - **샌드박스 회피(evasion)**는 모든 동적 분석 샌드박스의 근본적 한계다. 악성코드가 "내가 샌드박스
   안에 있나?"를 탐지하면(네트워크 없음, 짧은 실행 시간, 특정 환경변수 패턴 등) 조용히 정상 동작만
-  흉내낼 수 있다. 이건 이 설계의 결함이 아니라 동적 분석 전체의 알려진 한계이고, 그래서 정적 분석
+  흉내낼 수 있다([MITRE ATT&CK T1497](https://attack.mitre.org/techniques/T1497/)). 이건 이 설계의 결함이 아니라 동적 분석 전체의 알려진 한계이고, 그래서 정적 분석
   (기존 `malware.py`)을 대체하는 게 아니라 **보완**하는 용도로만 쓴다(§8의 계층적 트리거가 그 전제).
 - §5 "import 1회"는 부작용이 없는 패키지엔 의미 있는 신호를 주지만, 임포트만으로는 아무 일도 안
   하고 실제 함수 호출에서만 악성 동작이 트리거되는 패키지는 여전히 놓친다. §5에서 이미 "일반화

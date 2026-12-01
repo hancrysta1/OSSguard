@@ -2,7 +2,7 @@
 
 > OSSGuard의 코드(`license_policy.yaml`, `license_checker.py`, CI 게이트)는 정책을 **기술적으로 집행**한다.
 > 이 문서는 그 집행 대상이 되는 정책을 **누가 정하고, 누가 승인하고, 언제 바뀌는지**, 즉 코드가 아니라
-> 조직이 책임지는 절반을 다룬다. OpenChain(ISO/IEC 5230) 심사는 정확히 이 절반을 본다: "라이선스가
+> 조직이 책임지는 절반을 다룬다. [OpenChain(ISO/IEC 5230)](https://openchainproject.org/license-compliance) 심사는 정확히 이 절반을 본다: "라이선스가
 > 깨끗하다"가 아니라 "그걸 관리하는 문서화된 프로세스가 있다"를 요구한다.
 
 ## 1. 배경

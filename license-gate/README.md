@@ -1,6 +1,6 @@
 # ossguard-license-gate
 
-SBOM(Syft SPDX-JSON)의 패키지 라이선스를 반입 정책과 대조해서 **금지 라이선스가 있으면 CI 머지를 차단**하는 독립 실행형 도구입니다. [OSSGuard](https://github.com/hancrysta1/OSSguard) 프로젝트에서 쓰던 로직을 떼어낸 것으로, OSSGuard 자체나 Python 백엔드 어디에도 종속되지 않습니다 — Syft로 SBOM만 뽑을 수 있으면 어떤 언어/프레임워크 프로젝트에서도 쓸 수 있습니다.
+SBOM(Syft SPDX-JSON)의 패키지 라이선스를 반입 정책과 대조해서 **금지 라이선스가 있으면 CI 머지를 차단**하는 독립 실행형 도구입니다. [OSSGuard](https://github.com/hancrysta1/OSSguard) 프로젝트에서 쓰던 로직을 떼어낸 것으로, OSSGuard 자체나 Python 백엔드 어디에도 종속되지 않습니다. Syft로 SBOM만 뽑을 수 있으면 어떤 언어/프레임워크 프로젝트에서도 쓸 수 있습니다.
 
 ## 설치
 
@@ -96,10 +96,10 @@ jobs:
 
 > **지금은 OSSguard 저장소가 private이라 이 방식이 안 됩니다.** GitHub Actions가
 > `uses: owner/repo@ref`로 다른 레포의 액션을 가져오려면 그 레포가 public이거나,
-> 같은 소유자의 Actions 공유 설정이 켜져 있어야 합니다 — 아니면 `Unable to resolve
+> 같은 소유자의 Actions 공유 설정이 켜져 있어야 합니다. 아니면 `Unable to resolve
 > action` 오류로 실패합니다(실제로 private 상태에서 겪고 확인함). OSSguard를
 > self-host하면서 이 레포도 public으로 바꿨다면 이 방식을 쓰셔도 되고, 그렇지
-> 않다면 위의 Docker 이미지 방식을 쓰세요 — 저장소 가시성과 무관하게 동작합니다.
+> 않다면 위의 Docker 이미지 방식을 쓰세요. 저장소 가시성과 무관하게 동작합니다.
 
 ## OSSGuard 마이페이지로 결과 보고 (선택)
 
@@ -113,11 +113,11 @@ export OSSGUARD_REPORT_TOKEN="ossg_..."  # OSSGuard 마이페이지에서 레포
 ossguard-license-gate sbom.json
 ```
 
-GitHub Actions 환경이면 커밋 SHA·브랜치·실행 링크가 자동으로 함께 보고됩니다. 리포팅이
-실패해도 머지 차단 여부(종료 코드)에는 영향을 주지 않습니다 — 리포팅은 부가 기능입니다.
+GitHub Actions 환경이면 커밋 SHA, 브랜치, 실행 링크가 자동으로 함께 보고됩니다. 리포팅이
+실패해도 머지 차단 여부(종료 코드)에는 영향을 주지 않습니다. 리포팅은 부가 기능입니다.
 
 ## OSSGuard와의 관계
 
 이 도구는 OSSGuard 백엔드의 `/ai/license-check` 기능과 같은 판정 로직을 쓰지만, 독립적으로
-배포·설치되도록 분리했습니다. 즉 OSSGuard를 쓰지 않는 다른 프로젝트도 이 도구만 가져다 CI
+배포, 설치되도록 분리했습니다. 즉 OSSGuard를 쓰지 않는 다른 프로젝트도 이 도구만 가져다 CI
 게이트로 쓸 수 있고, OSSGuard 마이페이지로 결과를 보고하는 건 완전히 선택 사항입니다.
