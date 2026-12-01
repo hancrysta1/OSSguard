@@ -82,6 +82,12 @@ services:
     restart: unless-stopped
     ports:
       - "11434:11434"
+    environment:
+      # 기본값(1)이면 Ollama 서버가 요청을 1개씩 직렬 처리해서, tasks.py의
+      # ThreadPoolExecutor(max_workers=4)로 동시에 보내도 서버 쪽에서 줄을 선다.
+      # 4로 올려야 클라이언트 동시성이 실제로 체감된다(실측: 4.0% → 19.4% 단축,
+      # docs/malware-detection-optimization.md 6장 참고).
+      OLLAMA_NUM_PARALLEL: "4"
     volumes:
       - ollama-data:/root/.ollama
 

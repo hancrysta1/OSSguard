@@ -197,7 +197,7 @@ LLM 기반 악성코드 탐지로 일부만 다룬다. 전 영역을 다 커버�
 | CI 연동 ↔ AI 분석 파이프라인 | 연결된 레포가 받는 분석 깊이 | 라이선스/타이포스쿼팅 판정만(얕음) | **"직접 검색"과 같은 SBOM/악성코드 LLM/취약점 우선순위 전체 분석 자동 트리거** |
 | 캘린더 날짜 정확도 | KST 환경에서 스캔 시각 표시 | 최대 9시간(날짜 경계 시 하루) 오차 | **naive UTC 문자열 명시적 파싱으로 정확히 일치** |
 
-> **분석 성능 각주**: "11분→3분30초, 70% 단축"은 호출 간격 평균값으로 계산한 추정치였다. `_llm_filter_malware()`를 직접 호출해 실측(순차 vs 4-thread)한 결과, 운영 설정 그대로(Ollama `OLLAMA_NUM_PARALLEL` 기본값 1)에서는 **4.0% 단축**(186.42초 → 178.97초)에 그쳤다. 원인은 Ollama 서버 자체가 기본값으로 요청을 한 번에 하나씩만 처리하기 때문 — 클라이언트가 스레드 4개로 동시에 보내도 서버 쪽에서 줄을 선다. `OLLAMA_NUM_PARALLEL=4`로 올리면 **19.4% 단축**(128.17초 → 103.25초)까지는 개선되지만 70%에는 못 미친다. 자세한 내용은 [docs/malware-detection-optimization.md](docs/malware-detection-optimization.md) 참고.
+> **분석 성능 각주**: "11분→3분30초, 70% 단축"은 호출 간격 평균값으로 계산한 추정치였다. `_llm_filter_malware()`를 직접 호출해 실측(순차 vs 4-thread)한 결과, 운영 설정 그대로(Ollama `OLLAMA_NUM_PARALLEL` 기본값 1)에서는 **4.0% 단축**(186.42초 → 178.97초)에 그쳤다. 원인은 Ollama 서버 자체가 기본값으로 요청을 한 번에 하나씩만 처리하기 때문 — 클라이언트가 스레드 4개로 동시에 보내도 서버 쪽에서 줄을 선다. `OLLAMA_NUM_PARALLEL=4`로 올리면 **19.4% 단축**(128.17초 → 103.25초)까지는 개선되지만 70%에는 못 미친다. 이 측정 결과를 반영해 `docker-compose.yml`의 `ollama` 서비스에 `OLLAMA_NUM_PARALLEL=4`를 추가했다. 자세한 내용은 [docs/malware-detection-optimization.md](docs/malware-detection-optimization.md) 참고.
 
 <br>
 
