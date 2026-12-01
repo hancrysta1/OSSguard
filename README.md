@@ -4,7 +4,11 @@
 >
 > 실제 보안 사고 사례(dYdX 공급망 공격, browser-cookies3 타이포스쿼팅)를 기반으로 탐지 엔진을 고도화한 프로젝트입니다.
 
+GitHub URL이나 PyPI/npm 패키지명을 입력하면 실시간 진행률 화면을 거쳐 대시보드로 이동합니다.
 
+<img width="970" height="814" alt="image" src="https://github.com/user-attachments/assets/e8b75b34-2a7c-42a8-a165-8c4e872e22b2" />
+
+<br>
 
 ## 프로젝트 개요
 
@@ -105,7 +109,7 @@ graph TB
 | **악성코드 2차** | Ollama (LLM) | 1차 플래그를 LLM이 재판단해 테스트 더미인지 실제 악성인지 분류 (FP 81.8% 제거) |
 | **타이포스쿼팅** | 4종 알고리즘 | Char Insertion, Char Swap, Levenshtein, SequenceMatcher로 100+개 인기 패키지 대조 |
 | **디펜던시 컨퓨전** | 내부 패키지 대조 | 내부 패키지명이 공개 레지스트리에 등록되어 외부 패키지로 대체되는 공격 탐지 |
-| **AI 위험도** | 가중 점수 산출 | CVE(60점) + 타이포(15점) + 디펜던시(15점) + 악성코드(10점) = 0~100점 등급화 |
+| **위험도 점수** | 가중 점수 산출 | CVE(60점) + 타이포(15점) + 디펜던시(15점) + 악성코드(10점) = 0~100점 등급화, 모델 호출 없음 |
 
 <br>
 
@@ -221,11 +225,7 @@ LLM 기반 악성코드 탐지로 일부만 다룹니다. 전 영역을 다 커�
 | LLM 오탐 필터링 | 악성코드 탭에서 AI 판단 결과 표시 (safe/malicious 라벨) |
 | AI 보안 리포트 | AI Insights 탭에서 위험도 점수, 우선순위, 수정 제안 확인 |
 
-홈페이지에서 GitHub URL이나 PyPI/npm 패키지명을 입력하면 아래와 같은 실시간 진행률 화면을 거쳐 대시보드로 이동합니다.
-
-<img width="970" height="814" alt="image" src="https://github.com/user-attachments/assets/e8b75b34-2a7c-42a8-a165-8c4e872e22b2" />
-<br>
-<br>
+(위 상단 데모 화면과 같은 흐름입니다.)
 
 ### PyPI, npm 패키지 분석 <br>
 
@@ -277,7 +277,12 @@ GitHub 레포 분석 화면(SBOM, 취약점, 악성코드, AI Insights 탭 포�
 
 ## 기술적 의사결정 & 트러블슈팅
 
-### 아키텍처 의사결정 (Celery, Redis, Docker Compose)
+아래 13개 항목에 [보안]/[개발] 태그를 붙여뒀습니다. 보안은 탐지 로직, 격리, 거버넌스처럼 "무엇을 어떻게 잡아내는가"를, 개발은 아키텍처, 연동, 성능처럼 "그걸 어떻게 안정적으로 돌아가게 만드는가"를 다룹니다.
+
+- **보안**: 타이포스쿼팅 탐지 고도화, 설치 전 사전 검사, Sandbox Worker 동적 분석, SBOM 품질/라이선스 거버넌스, 악성코드 LLM 필터링과 CodeBERT(개발과 겹침)
+- **개발**: Celery/Redis 아키텍처, 프론트엔드 정합성, LLM 파이프라인 전환, PyPI/npm AI 연동, 패키지 독립화, GitHub CI/CD 연동, 배포 계획
+
+### [개발] 아키텍처 의사결정 (Celery, Redis, Docker Compose)
 > [ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md)
 
 - 보안 분석은 CPU 바운드(Trivy/YARA)와 I/O 바운드(git clone/패키지 설치/LLM 호출)가 혼재되어 있어, FastAPI에서 동기 처리하면 응답 지연과 GIL 병목이 발생하였습니다.
@@ -285,7 +290,7 @@ GitHub 레포 분석 화면(SBOM, 취약점, 악성코드, AI Insights 탭 포�
 - RabbitMQ를 제거하고 Redis 1개로 브로커 + 캐시 + Pub/Sub 3가지 역할을 통합하여 인프라를 단순화하였습니다.
 - 6개 서비스 간 의존성(Redis → Backend/Worker/Sandbox-Worker → Frontend)을 Docker Compose의 `depends_on` + `healthcheck`로 실행 순서를 보장하였습니다.
 
-### 타이포스쿼팅 탐지 고도화
+### [보안] 타이포스쿼팅 탐지 고도화
 > [SECURITY_ENHANCEMENT.md](docs/SECURITY_ENHANCEMENT.md)
 
 - 실제 악성 패키지 `browser-cookies3` (196회 다운로드, 비밀번호와 Discord 토큰 탈취)를 기존 탐지 로직이 놓치는 것을 확인하였습니다.
@@ -293,7 +298,7 @@ GitHub 레포 분석 화면(SBOM, 취약점, 악성코드, AI Insights 탭 포�
 - Recall 50% → 100%, F1 Score 66.7% → 100%로 개선되었습니다 (표본 28개, 악성 12 / 정상 16).
 - 실제 외부 오픈소스(PyScada)를 검사해보다가, 편집거리 규칙이 길이와 무관하게 거리 2까지 허용해 정상 패키지 `h5py`를 `mypy`로 오탐하는 것을 발견하였습니다. 이름이 6자 미만이면 거리 1, 그 이상이면 거리 2로 길이별 기준을 좁혀 해결하고, `h5py`를 정밀도 회귀 표본에 추가하였습니다.
 
-### 악성코드 LLM 2단계 필터링 & 성능 최적화
+### [보안/개발] 악성코드 LLM 2단계 필터링 & 성능 최적화
 > [SECURITY_ENHANCEMENT.md](docs/SECURITY_ENHANCEMENT.md), [malware-detection-optimization.md](docs/malware-detection-optimization.md)
 
 - 키워드 매칭만으로는 테스트 코드의 `SECRET_KEY="test"`를 하드코딩 키로 오탐하는 문제가 있었습니다 (FP Rate 20%, Precision 83.3%).
@@ -302,17 +307,15 @@ GitHub 레포 분석 화면(SBOM, 취약점, 악성코드, AI Insights 탭 포�
 - YARA 룰 컴파일을 파일별 200회 → 1회로 최적화하고, LLM 호출을 `ThreadPoolExecutor(4)`로 동시에 보내도록 수정하였습니다(멀티코어 병렬이나 asyncio가 아니라 I/O 대기 중 GIL이 풀리는 동시성). 분석 시간은 실측 기준 19.4% 단축됐습니다. "70%"로 추정했다가 실측으로 정정한 과정은 위 "주요 성과" 표의 각주 참고.
 - LLM을 쓰는 지점 9곳을 전수 점검하다가, 응답 파싱이 `"safe" in answer`를 먼저 검사해 모델이 `"unsafe"`라고 답해도 그 안에 `"safe"`가 부분 문자열로 들어있어 **정반대로 기록되는 버그**를 발견하였습니다. `"malicious"/"unsafe"` 검사를 `"safe"`보다 먼저 하도록 순서를 바꿔 수정하였습니다(참고용 필드라 최종 판정을 뒤집은 적은 없으나, 노출되면 거짓 안심을 줄 수 있었습니다).
 
-### AI 코드 리뷰의 세 번째 축: CodeBERT, "꺼둔다"로 끝내지 않고 파인튜닝까지
+### [보안/개발] CodeBERT 분류 헤더 미학습 버그 수정 및 파인튜닝
 
-- AI 코드 리뷰(`/ai/code-review`, 아직 프론트엔드 미노출)의 CodeBERT 가중치가 분류 헤더 없는 체크포인트를 그대로 불러와 매번 랜덤 초기화되고 있었습니다. 같은 악성 코드를 3번 돌려 매번 다른 점수(0.4846/0.4094/0.4722)가 나와 확인했습니다.
-- 가중치를 빼서 안전하게 끈 뒤(패턴 60%+엔트로피 40%), 실제로 라벨 데이터셋을 만들어 파인튜닝까지 했습니다. recall 0.5 → 0.714, precision 1.0 → 0.833(트레이드오프), F1 0.667 → 0.769로 개선해 20% 비중만 다시 반영했고, 체크포인트가 없는 환경(CI 등)에서는 패턴+엔트로피로 자동 폴백합니다.
+- AI 코드 리뷰(`/ai/code-review`, 아직 프론트엔드 미노출)의 종합 점수는 패턴매칭 60% + 엔트로피 40%에 CodeBERT 분류기 점수를 가중 평균하는 구조였습니다. `AutoModelForSequenceClassification.from_pretrained("microsoft/codebert-base", num_labels=2)`로 모델을 불러오기만 하고 분류 헤더(`num_labels=2`로 새로 붙는 레이어)를 학습시킨 적이 없어서, 추론마다 그 레이어가 랜덤 초기화된 상태로 쓰이고 있었습니다. 같은 입력을 3회 반복 추론해 점수가 매번 달라지는 것으로 확인했습니다(0.4846 / 0.4094 / 0.4722).
+- 해당 가중치를 종합 점수에서 제외하고(패턴 60% + 엔트로피 40%로 재조정) 안전하게 운영하는 한편, 라벨 데이터셋(악성/정상 코드 36개 → 57개)을 구축해 AdamW 옵티마이저로 12 epoch 파인튜닝했습니다. train/val을 클래스 비율 유지한 채 분리하고, epoch마다 val F1을 기록해 최고 시점의 체크포인트만 저장하는 방식으로 과적합을 억제했습니다. recall 0.5 → 0.714, precision 1.0 → 0.833(트레이드오프), F1 0.667 → 0.769로 개선해 20% 비중만 다시 반영했고(기존 40%보다 낮춤), 체크포인트가 없는 환경(CI 등)에서는 패턴+엔트로피로 자동 폴백합니다.
 
 <details>
-<summary>왜 처음부터 랜덤 초기화됐는지, 파인튜닝 과정</summary>
+<summary>구현 세부: `train_classifier.py`</summary>
 
-위 2단계(YARA/키워드 → LLM)와 별도로, AI 코드 리뷰의 종합 점수는 패턴매칭 + 엔트로피 + CodeBERT 가중 평균이었습니다. "이 AI는 하드코딩인지 학습시킨 건지"를 설명하다가 점검해보니, CodeBERT 부분이 `microsoft/codebert-base`를 `num_labels=2`로 그대로 불러온 것이었습니다. 이 체크포인트엔 악성/정상 분류 헤더가 원래 없어서, 불러올 때마다 그 부분만 매번 랜덤으로 새로 초기화되고 있었습니다. 확률이 아니라 난수가 종합 점수의 40%를 차지하고 있던 것입니다.
-
-"꺼두지 말고 학습시키면 안 되냐"는 질문에, 실제로 라벨 데이터셋을 처음부터 만들어 파인튜닝까지 해봤습니다. 이 레포에 기록된 실제 공급망 공격 패턴(dYdX 탈취, browser-cookies3류, 다단계 난독화, 역쉘 등)에서 가져온 악성/정상 예시로 36개 → 57개까지 늘리며 두 차례 재학습했고, 매번 같은 입력에 같은 점수가 나오는 결정론성도 확인했습니다.
+학습 스크립트는 `backend/app/services/ai/training/train_classifier.py`입니다. 데이터셋은 이 레포에 기록된 실제 공급망 공격 패턴(dYdX 탈취, browser-cookies3류, 다단계 난독화, 역쉘 등)에서 가져온 악성/정상 코드 예시이고, 클래스별로 따로 섞어 train/val 비율을 맞추는 stratified split을 씁니다. 매 epoch 끝에 val 세트로 precision/recall/F1을 재계산하고, 지금까지의 최고 val F1 시점의 가중치만 `copy.deepcopy`로 보관합니다(마지막 epoch를 그냥 저장하면 과적합된 상태를 쓰게 되기 때문입니다). `weight_decay=0.01`로 약한 L2 정규화도 겁니다. 매번 같은 입력에 같은 점수가 나오는 결정론성도 확인했습니다.
 
 </details>
 
@@ -322,26 +325,26 @@ GitHub 레포 분석 화면(SBOM, 취약점, 악성코드, AI Insights 탭 포�
 자체를 만들어 돌려봤다"는 것이고, 데이터만 더 모으면 재학습해서 비중을 다시 올릴 수 있는 상태로
 남겨둔 것입니다.
 
-### 설치 전 타이포스쿼팅 사전 검사
+### [보안] 설치 전 타이포스쿼팅 사전 검사
 > [SECURITY_ENHANCEMENT.md](docs/SECURITY_ENHANCEMENT.md)
 
 - PyPI 패키지의 `setup.py`는 설치 시점에 자동 실행되므로 **설치 자체가 공격 벡터**입니다.
 - 삭제된 악성 패키지(`browser-cookies3`)는 `pip install` 실패 → 검사 자체가 수행되지 않는 문제가 있었습니다.
 - 설치 전 사전 검사 API(`/pypi-npm/pre-check`)를 추가하여 패키지명만으로 타이포스쿼팅 여부를 판단하고, 의심 시 설치를 차단하도록 하였습니다.
 
-### 프론트엔드-백엔드 데이터 정합성
+### [개발] 프론트엔드-백엔드 데이터 정합성
 > [SECURITY_ENHANCEMENT.md](docs/SECURITY_ENHANCEMENT.md)
 
 - 백엔드 응답 키(`typosquatting_analysis`)와 프론트엔드 기대 키(`typosquatting_results`)가 불일치하여 대시보드 탭이 전부 0건으로 표시되는 문제를 해결하였습니다.
 - `g_dashboard` 엔드포인트를 집계 API로 리팩토링하여 한 번의 호출로 모든 탭 데이터를 반환하도록 수정하였습니다.
 
-### LLM 파이프라인 아키텍처 전환
+### [개발] LLM 파이프라인 아키텍처 전환
 > [SECURITY_ENHANCEMENT.md](docs/SECURITY_ENHANCEMENT.md)
 
 - LLM 판단을 API 응답 시점에서 호출하면 대시보드 로딩에 5분 이상 소요되고, 매번 결과가 달라지는 문제가 있었습니다.
 - LLM 호출을 Celery 백그라운드 파이프라인으로 이동하여 분석 시 한 번만 실행하고 Redis에 캐시하도록 전환하였습니다.
 
-### PyPI/npm 분석 결과의 AI 기능 연동
+### [개발] PyPI/npm 분석 결과의 AI 기능 연동
 > [SECURITY_ENHANCEMENT.md](docs/SECURITY_ENHANCEMENT.md)
 
 - AI 엔드포인트 5개가 GitHub 분석 캐시(`dashboard:{name}`)만 조회하여, PyPI/npm으로 분석한 패키지는 AI 인사이트 탭이 전부 404로 비어 있었습니다.
@@ -349,14 +352,14 @@ GitHub 레포 분석 화면(SBOM, 취약점, 악성코드, AI Insights 탭 포�
 - AI 서비스 3개(`risk_scorer`, `summarizer`, `vulnerability_prioritizer`)를 수정하는 대신, 경계에서 한 번 변환하는 `_normalize_pypi_data()`로 Trivy와 SBOM 원본을 GitHub 분석 구조에 맞추었습니다.
 - 프론트엔드는 `/analysis?package=` 로 들어온 대상을 읽지 못하고 있어, `url`이 없으면 `package` 파라미터를 사용하도록 수정하였습니다.
 
-### 핵심 탐지 로직의 독립 패키지화 (typosquat-guard, license-gate)
+### [개발] 핵심 탐지 로직의 독립 패키지화 (typosquat-guard, license-gate)
 > [typosquat-guard/README.md](typosquat-guard/README.md)
 
 - 타이포스쿼팅 탐지(PyPI/npm/Maven/NuGet 4개 생태계)와 라이선스 반입 정책 판정을 OSSGuard 백엔드 코드베이스에서 독립 Python 패키지(`ossguard-typosquat-guard`, `ossguard-license-gate`)로 분리하였습니다. 그 덕분에 OSSGuard를 쓰지 않는 다른 프로젝트의 CI에도 `pip install`이나 `docker pull` 한 줄로 그대로 가져다 쓸 수 있습니다.
 - 백엔드는 이 패키지를 의존성으로 가져와 재노출(re-export)하는 얇은 래퍼로 바뀌어, 알고리즘을 고치면 운영 서비스와 CI 게이트가 동시에 같은 코드로 바뀝니다.
 - 각 패키지에 Dockerfile + GitHub Actions composite action(`action.yml`)을 추가하고 GHCR에 이미지를 퍼블리시해, GitHub Actions가 아닌 CI(GitLab CI/Jenkins)에서도 쓸 수 있게 하였습니다.
 
-### 외부 레포 CI/CD 연동: GitHub 레포 자동/수동 연동
+### [개발] 외부 레포 CI/CD 연동: GitHub 레포 자동/수동 연동
 > [docs/security/github-repo-auto-connect-explained.md](docs/security/github-repo-auto-connect-explained.md)
 
 쉽게 설명하면 이렇습니다. 다른 레포의 CI에서 `ossguard-license-gate`/`ossguard-typosquat-guard`를 돌리면, 그 결과가 OSSGuard 마이페이지로 올라와서 날짜별로 조회할 수 있습니다. "외부 레포 CI 연동"과 "웹에서 기록 보기"는 하나로 이어진 같은 기능인 셈입니다. CI가 검사하고 보고하면, 웹이 그 보고를 쌓아서 날짜/레포별로 보여줍니다.
@@ -405,7 +408,7 @@ flowchart LR
 - 실제 공개 레포 + 실제 GitHub 계정으로 끝까지 연동을 시도하며 발견한 버그 4건(OAuth 콜백 URL 분산, `workflow` 스코프 누락으로 커밋 404 실패, DB 유니크 제약으로 연결 해제 후 재연결 불가, Java/Maven/Gradle 레포 CI 100% 실패 위험)을 전부 수정하였습니다. 설계 문서나 단위 테스트로는 드러나지 않고 실제 연동을 끝까지 돌려야만 보이는 문제들이었습니다.
 - OAuth 자동 연동, GitHub Actions Secrets/워크플로 커밋은 위 표처럼 GitHub 전용입니다. CI 시스템과 무관하게 동작하도록 CLI와 리포팅을 분리해 설계했기 때문에, GitHub 외 CI에서도 리포팅과 조회는 그대로 동작합니다(typosquat-guard/README.md의 "CI 시스템별 연동", license-gate/README.md의 "Docker 이미지로 쓰기" 참고).
 
-### CI 연동 레포에도 "직접 검색"과 같은 전체 AI 분석 파이프라인 적용
+### [개발] CI 연동 레포에도 "직접 검색"과 같은 전체 AI 분석 파이프라인 적용
 
 - license-gate/typosquat-guard는 Ollama 없이 돌아가는 가벼운 CI 게이트라, 연결된 레포는 라이선스/타이포스쿼팅 판정만 받고 "직접 검색"의 SBOM, 악성코드 LLM 판단, AI 요약은 못 받았습니다. 결과가 눈에 띄게 얕았습니다.
 - 커밋마다 가벼운 체크를 보고받을 때, 아직 안 돌린 커밋이면 "직접 검색"과 같은 백엔드 분석을 백그라운드에서 트리거하게 했습니다. 같은 코드를 타므로 결과도 똑같이 풍부해집니다.
@@ -422,7 +425,7 @@ flowchart LR
 
 </details>
 
-### 동적 분석: Sandbox Worker (RFC-0002)
+### [보안] 동적 분석: Sandbox Worker (RFC-0002)
 > [docs/security/sandbox-worker-explained.md](docs/security/sandbox-worker-explained.md), [docs/RFC-0002-sandbox-worker.md](docs/RFC-0002-sandbox-worker.md)
 
 - SCA(CVE 대조)는 "이미 신고된 취약점"만 찾아, 오늘 올라온 타이포스쿼팅/악성 패키지는 그대로 통과합니다. 그래서 패키지를 Docker 격리 환경에서 실제로 설치해보고 설치 스크립트의 행동(네트워크 시도, 민감 경로 접근, 셸 실행)을 관찰하는 동적 분석을 추가했습니다.
@@ -438,7 +441,7 @@ strace 원시 로그를 clean/suspicious/malicious로 판정하는 로직은 참
 
 </details>
 
-### 오픈소스 반입 거버넌스: SBOM 품질 점수 & 라이선스 예외 규율
+### [보안] 오픈소스 반입 거버넌스: SBOM 품질 점수 & 라이선스 예외 규율
 > [docs/security/sbom-vex-insights.md](docs/security/sbom-vex-insights.md), [docs/security/cicd-sca-insights.md](docs/security/cicd-sca-insights.md)
 
 - "SBOM이 있다/없다"가 아니라 "그 SBOM이 얼마나 믿을 만한가"를 보도록, 패키지 단위 필드 충족률(버전/라이선스/PURL/체크섬/공급자)과 2026 CISA 최소 요소 문서 메타데이터(포맷, 도구, 생성 맥락)를 집계하는 SBOM 품질 점수를 추가하였습니다. 미구현인 서명(author signature)은 거짓으로 채우지 않고 `null`로 명시합니다.
@@ -446,7 +449,7 @@ strace 원시 로그를 clean/suspicious/malicious로 판정하는 로직은 참
 - 외부 SBOM/VEX, CI-CD SCA 리서치를 반영하기 전에 핵심 날짜와 수치(CISA 발표일, EU CRA 규제 일정)를 공식 소스로 독립 재검증하였고, 이 저장소의 실제 기록으로 확인 안 되는 구체적 수치는 반영하지 않았습니다.
 - SCA는 보통 "스캔"에서 끝나고 "그 발견이 조치됐는지"는 별도 트래킹이 필요하다는 공백을 메우기 위해, 연결된 레포의 같은 체크 종류(라이선스/타이포스쿼팅) 연속 스캔을 비교해 신규/해결/진행 중(+미해결 경과일)으로 분류하는 조치 트래킹(`/mypage/remediation`)을 추가하였습니다. 표시용으로 20개까지 잘리는 라이선스 미판별 목록처럼 신뢰할 수 없는 신호는 일부러 트래킹 대상에서 제외하였습니다.
 
-### 배포는 아직 안 했다: 다음 단계로 생각 중인 것
+### [개발] 배포는 아직 안 했다: 다음 단계로 생각 중인 것
 > [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)에 실제 작업 순서(계정 생성부터 검증까지)를 정리해두었습니다.
 
 지금까지는 전부 로컬 개발 환경에서 돌리고, 외부 CI가 결과를 보고받을 수 있게 할 때만 임시 터널(cloudflared)을 썼습니다. 실제 서버에 올라가 있는 상태는 아닙니다.
@@ -581,3 +584,24 @@ OSSguard/
 보안 도메인 전문성이 부족하더라도, AI를 활용해 실제 사고 사례에서 보완점을 찾고 벤치마크로 검증하며 탐지 품질을 개선할 수 있었습니다. 다만 검증 대상은 탐지 로직만이 아니었습니다. 벤치마크 Recall이 91.7%로 나왔을 때 놓친 1건을 의심 없이 "탐지기의 한계"로 적었다면, 사실은 표본 자체가 정상 라이브러리(`colorizr`)를 악성으로 잘못 라벨한 것이었다는 걸 놓쳤을 것입니다. 원문(Checkmarx 보고서)을 다시 확인해 표본을 고치고 나서야 Recall 50.0%→100%라는 정확한 수치가 나왔습니다. 외부 리서치는 같은 캠페인의 접미사형 사칭 패키지(`coloramapkgs` 등)도 언급했지만, 이 저장소의 실제 벤치마크에는 그 유형의 테스트 케이스 자체가 없어서 "0/6 탐지"라는 수치를 확인할 수 없었습니다. 검증 안 된 수치를 근거로 코드를 바꾸지 않기로 했고, 이 사실을 [docs/security/sbom-vex-insights.md](docs/security/sbom-vex-insights.md)에 그대로 남겨두었습니다.
 
 혼자 기획부터 운영까지 다 해보면서, 평소엔 당연하게 여기던 환경(CI 권한 설계, Docker 빌드 컨텍스트, 타임존 처리 같은 것들)이 전부 누군가 직접 결정하고 쌓아야 하는 일이라는 것도 체감했습니다. 설계 문서와 단위 테스트를 아무리 꼼꼼히 써도, 실제 외부 환경에서 끝까지 돌려보기 전까지는 "진짜 동작한다"고 말할 수 없다는 걸 이 프로젝트 내내 반복해서 배웠습니다.
+
+<br>
+
+## AI 활용 현황
+
+**파인튜닝(로컬 모델, Ollama 아님)**: `backend/app/services/ai/code_analyzer.py`의 악성코드 판정. `microsoft/codebert-base`에 분류 헤더를 붙여 `train_classifier.py`로 직접 학습시켰습니다(위 "CodeBERT 분류 헤더 미학습 버그 수정 및 파인튜닝" 참고).
+
+**LLM(Ollama) 호출, 전부 폴백 로직 있음**:
+
+| 기능 | 파일 | 역할 | 실패 시 |
+|---|---|---|---|
+| 악성코드 2차 판단 | `llm_sast.py` | 키워드로 1차 탐지된 코드를 LLM이 "진짜 위험한가" 재판단, 오탐 제거 | 1차 키워드 판정 그대로 사용 |
+| 보안 요약 생성 | `summarizer.py` | 분석 결과를 한국어 자연어 요약으로 생성 | 템플릿 기반 요약 |
+| 챗봇 Q&A | `chatbot.py` | 분석 결과에 대한 자연어 질의응답 | 정해진 안내 문구 |
+| 수정 제안 | `fix_advisor.py` | CVE별 수정 커맨드, 코드 diff 제안 | 결정론적 규칙 기반 제안 |
+| 취약점 우선순위화 | `vulnerability_prioritizer.py` | 취약점에 priority_score(1~10)와 사유 부여 | 심각도 기반 휴리스틱 점수 |
+| 업그레이드 영향 분석 | `upgrade_analyzer.py` | 버전 업그레이드 시 breaking change, 마이그레이션 조언 생성 | CVE 수정 여부만 기계적으로 판정 |
+| 패키지 건강도 평가 | `package_health.py` | 버전 신선도, 라이선스 명확성 등 종합 평가 | 규칙 기반 점수만 산출 |
+| 라이선스 판정 보조 | `license_checker.py` | 애매한 라이선스 조건에 대한 보조 판단 | 정책 파일 기준 기계적 판정 |
+
+**모델을 호출하지 않는 것**: `risk_scorer.py`의 위험도 점수는 CVE/타이포스쿼팅/디펜던시 컨퓨전/악성코드 건수에 고정 가중치를 곱해 더하는 계산식입니다.
