@@ -4,7 +4,7 @@
 
 - 원본 파이프라인 설계 문서 : https://thunder-banon-a5e.notion.site/196f7776fc46806fa281d46ad50b54b2?pvs=74
 - **추가**: AI 위험도 점수, LLM 2차 오탐 필터링, 설치 전 사전검사, WebSocket 실시간 진행률                                                            
-- **보완**: 타이포스쿼팅 (1종→4종 알고리즘, 10→100+개 패키지), 악성코드 탐지 성능 (YARA 1회 컴파일, 분석 70% 단축), CVE 분류 매핑 (CAPEC/CWE, 파이프라인 내장 + 병렬화)  
+- **보완**: 타이포스쿼팅 (1종→4종 알고리즘, 10→100+개 패키지), 악성코드 탐지 성능 (YARA 1회 컴파일, 분석 70% 단축 추정), CVE 분류 매핑 (CAPEC/CWE, 파이프라인 내장 + 동시 호출)  
 
 ```
 Clone → SBOM → SCA → CVE 분류 매핑(CAPEC/CWE) → 악성코드(YARA+LLM) → 타이포스쿼팅 → 디펜던시 컨퓨전 → AI 위험도
@@ -43,7 +43,7 @@ Clone → SBOM → SCA → CVE 분류 매핑(CAPEC/CWE) → 악성코드(YARA+LL
 - 예: `CVE-2023-XXXX` → CWE-79 (XSS) → CAPEC-86 (Cross-Site Scripting)
 - 보안팀이 우선순위를 정할 때 "이 CVE가 실제로 어떤 공격 시나리오에 해당하는지" 판단하는 근거가 된다.
 - 입력은 SCA가 뽑은 CVE ID 목록(중복 제거), 출력은 취약점마다 붙는 `mitre_attack` 라벨 문자열 한 개다. 값은 CAPEC 이름 → 없으면 CWE 설명 → 없으면 `Unknown` 순으로 채운다.
-- 외부 API(`cve.circl.lu`)를 `ThreadPoolExecutor(4)`로 병렬 호출하여 다수의 CVE를 빠르게 매핑
+- 외부 API(`cve.circl.lu`)를 `ThreadPoolExecutor(4)`로 동시 호출하여 다수의 CVE를 빠르게 매핑(I/O 대기 중 겹치는 동시성, 멀티코어 병렬은 아님)
 - **ATT&CK 기법 ID(`T1059` 등)는 부여하지 않는다.** 소스코드를 스캔해 기법에 매핑하거나 실행 중 행위를 관찰하는 단계가 아니라, 이미 확정된 CVE에 분류 라벨을 덧붙이는 단계다.
 
 **구현**: `backend/app/services/mitre.py`
@@ -72,13 +72,13 @@ Clone → SBOM → SCA → CVE 분류 매핑(CAPEC/CWE) → 악성코드(YARA+LL
 
 - `SECRET_KEY="test"` 같은 개발용 설정을 오탐에서 제거
 - 판단 결과: `safe` / `malicious` / `null`(판단 불가) 라벨 부여
-- `ThreadPoolExecutor(4)` 병렬 호출로 속도 유지
+- `ThreadPoolExecutor(4)`로 동시 호출해 속도 유지(I/O 대기 중 겹치는 동시성, 멀티코어 병렬은 아님)
 - Ollama 서비스 미가동 시 LLM 단계를 건너뛰고 1차 결과만 반환 (graceful degradation)
 
 **성과**:
 - FP Rate: 20% → 10%
 - Flask 실적용: 11건 오탐 → 2건 (81.8% 제거)
-- 분석 시간: 11분 42초 → ~3분 30초 (70% 단축)
+- 분석 시간: 11분 42초 → ~3분 30초 (70% 단축, **추정치** — 순차 대비 스레드 라운드 수 기반 계산값이며 코드 반영 후 재측정한 로그는 없음)
 
 **구현**: `backend/app/services/malware.py`, `backend/app/workers/tasks.py` (`_llm_filter_malware`)
 
