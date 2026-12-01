@@ -114,7 +114,7 @@ def _llm_filter_malware(malicious_results: list) -> list:
             log.warning("llm_filter_timeout", file=file_path, error=str(e))
             entry["llm_verdict"] = None
 
-    # 병렬로 LLM 호출 (최대 4개 동시)
+    # 스레드로 동시에 LLM 호출 (최대 4개, 동시성 — 멀티코어 병렬은 아님)
     with ThreadPoolExecutor(max_workers=4) as executor:
         futures = [executor.submit(_judge_single, entry) for entry in entries_to_judge]
         for f in as_completed(futures):

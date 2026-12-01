@@ -4,7 +4,7 @@
 
 - 원본 파이프라인 설계 문서 : https://thunder-banon-a5e.notion.site/196f7776fc46806fa281d46ad50b54b2?pvs=74
 - **추가**: AI 위험도 점수, LLM 2차 오탐 필터링, 설치 전 사전검사, WebSocket 실시간 진행률                                                            
-- **보완**: 타이포스쿼팅 (1종→4종 알고리즘, 10→100+개 패키지), 악성코드 탐지 성능 (YARA 1회 컴파일, 분석 70% 단축 추정), CVE 분류 매핑 (CAPEC/CWE, 파이프라인 내장 + 동시 호출)  
+- **보완**: 타이포스쿼팅 (1종→4종 알고리즘, 10→100+개 패키지), 악성코드 탐지 성능 (YARA 1회 컴파일, LLM 동시 호출 — 실측 결과는 4장 참고), CVE 분류 매핑 (CAPEC/CWE, 파이프라인 내장 + 동시 호출)  
 
 ```
 Clone → SBOM → SCA → CVE 분류 매핑(CAPEC/CWE) → 악성코드(YARA+LLM) → 타이포스쿼팅 → 디펜던시 컨퓨전 → AI 위험도
@@ -78,7 +78,7 @@ Clone → SBOM → SCA → CVE 분류 매핑(CAPEC/CWE) → 악성코드(YARA+LL
 **성과**:
 - FP Rate: 20% → 10%
 - Flask 실적용: 11건 오탐 → 2건 (81.8% 제거)
-- 분석 시간: 11분 42초 → ~3분 30초 (70% 단축, **추정치** — 순차 대비 스레드 라운드 수 기반 계산값이며 코드 반영 후 재측정한 로그는 없음)
+- 분석 시간: 11분 42초 → ~3분 30초 (70% 단축)는 순차 대비 스레드 라운드 수 기반 계산값이었다. 운영 코드(`_llm_filter_malware()`)를 그대로 호출해 실측한 결과, 운영 설정 그대로(Ollama `OLLAMA_NUM_PARALLEL` 기본값 1)에서는 **4.0% 단축**(186.42초 → 178.97초)에 그쳤다 — Ollama 서버가 기본값으로 요청을 1개씩 직렬 처리해서, 클라이언트가 스레드 4개로 보내도 서버 쪽에서 줄을 서기 때문. `OLLAMA_NUM_PARALLEL=4`로 올리면 **19.4% 단축**(128.17초 → 103.25초)까지는 개선되지만 70%에는 못 미친다. 자세한 내용은 [malware-detection-optimization.md](malware-detection-optimization.md#6-실측-재검증--추정치는-과장되어-있었다) 참고.
 
 **구현**: `backend/app/services/malware.py`, `backend/app/workers/tasks.py` (`_llm_filter_malware`)
 
