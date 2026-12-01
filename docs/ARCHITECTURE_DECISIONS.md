@@ -52,15 +52,10 @@ Celery `--concurrency` 값은 하나의 워커 프로세스가 동시에 처리�
 
 ### 왜 "스레드"인가 — asyncio도, multiprocessing도 아니고
 
-**동시성(concurrency)과 병렬(parallelism)은 다른 개념이다.** Rob Pike(Go 공동 설계자)의 정의를 빌리면, 병렬은 "여러 작업을 실제로 동시에 수행하는 것"(실행의 문제)이고 동시성은 "여러 작업을 동시에 다루도록 프로그램을 구성하는 것"(구조의 문제)이다 — 동시성 있는 설계가 반드시 병렬로 실행되는 건 아니다. [(Concurrency is not Parallelism, Rob Pike, Go Blog)](https://go.dev/blog/waza-talk)
-
-**Python 코드에서 특히 이 구분이 중요한 이유는 CPython의 GIL(Global Interpreter Lock)이다.** GIL은 "한 시점에 Python 바이트코드를 실행할 수 있는 스레드를 1개로 제한"하는 CPython 인터프리터 내부 락이다. 멀티코어 머신에서 스레드를 여러 개 띄워도, **CPU 연산(Python 코드 실행) 자체는 한 번에 한 스레드만** 진행된다. 다만 소켓 I/O, 파일 읽기, `time.sleep()`처럼 C 레벨에서 블로킹되는 호출을 할 때는 GIL을 자동으로 풀어준다 — 그래서 "네트워크 응답을 기다리는 동안"만큼은 다른 스레드가 진행될 수 있다. `ThreadPoolExecutor(max_workers=4)`로 Ollama를 호출하는 게 효과를 보는 지점이 정확히 여기다: 각 스레드가 하는 일은 거의 전부 "요청 보내고 응답 기다리기"이므로 GIL이 대부분 풀려 있다. ([Python Parallel & Concurrent, Datanovia](https://www.datanovia.com/learn/programming/python/advanced/parallel-processing/index.html); [Python Threadpool vs Multiprocessing, The New Stack](https://thenewstack.io/python-threadpool-vs-multiprocessing/))
-
-**`asyncio`를 안 쓴 이유**: 이 코드베이스는 Celery 태스크, `ollama` 클라이언트 호출 등 전부 동기(블로킹) 구조다. `asyncio`로 가려면 호출 체인 전체를 `async def`/`await`로 다시 짜야 하는데(이벤트 루프, 비동기 클라이언트로 교체 등), `ThreadPoolExecutor`는 기존 동기 함수를 그대로 스레드에 넘기기만 하면 돼서 변경 범위가 훨씬 작다.
-
-**`multiprocessing`을 안 쓴 이유**: 별도 프로세스는 GIL을 피해 CPU 바운드 작업까지 진짜 병렬 실행할 수 있지만, 프로세스 생성·IPC 비용이 스레드보다 훨씬 크다. 이 작업은 CPU 바운드가 아니라 I/O 바운드(네트워크 대기)라서 그 비용을 들일 이유가 없고, 프로세스 단위 병렬은 이미 Celery 워커(`concurrency=4`)가 담당하고 있다 — 그 안에서 또 프로세스를 쪼개는 건 이중 분리라 과하다.
-
-**그럼 Java였다면?** Java 스레드는 GIL 같은 인터프리터 전역 락이 없어서, 스레드만으로도 CPU 바운드 작업을 여러 코어에서 진짜 병렬로 돌릴 수 있다(Python이라면 그러려면 `multiprocessing`/Celery 워커처럼 프로세스를 나눠야 한다). 하지만 **이 지점(Ollama 호출)에는 그 차이가 거의 영향을 안 준다** — 클라이언트가 하는 일이 "요청 보내고 기다리기"뿐이라 Python도 I/O 대기 중엔 GIL이 풀려 있고, 실측에서 확인한 19.4% 상한의 원인은 클라이언트 언어가 아니라 **Ollama 서버(Go/C++ 기반 llama.cpp) 자체가 CPU 스레드 예산을 "4개 슬롯"이 나눠 쓰는 구조**였기 때문이다. 즉 OSSGuard를 Java로 다시 써도 이 19.4% 상한은 그대로였을 것이다. GIL이 실제로 발목을 잡는 경우는 "같은 프로세스 안에서 Python 코드로 직접 CPU 연산을 여러 스레드에 나눠 돌리려 할 때"(예: YARA 스캔을 스레드로 병렬화하려는 경우)이고, 이 프로젝트에서는 그런 경우를 Celery 워커(프로세스 분리)로 이미 피해가고 있다.
+- 병렬은 "여러 작업을 실제로 동시에 수행"(실행의 문제), 동시성은 "여러 작업을 동시에 다루도록 구성"(구조의 문제)으로 서로 다른 개념이다 — 동시성 있는 설계가 반드시 병렬로 실행되는 건 아니다. [(Concurrency is not Parallelism, Rob Pike, Go Blog)](https://go.dev/blog/waza-talk)
+- CPython은 GIL(Global Interpreter Lock)로 한 시점에 Python 바이트코드를 실행하는 스레드를 1개로 제한하지만, 소켓 I/O 등 블로킹 호출 중엔 GIL을 풀어준다 — Ollama 응답을 기다리는 시간이 바로 이 경우라 스레드 동시성이 이득을 본다. [(Python Parallel & Concurrent, Datanovia)](https://www.datanovia.com/learn/programming/python/advanced/parallel-processing/index.html)
+- `asyncio`는 호출 체인 전체(Celery 태스크, `ollama` 클라이언트)를 `async`/`await`로 다시 짜야 해서 기존 동기 코드베이스와 안 맞고, `multiprocessing`은 프로세스 생성 비용이 I/O 바운드 작업엔 과하다 — 이미 Celery 워커(`concurrency=4`)가 프로세스 분리(진짜 병렬)를 담당 중이라 중복이 된다.
+- Java였다면 GIL이 없어 스레드만으로 CPU 바운드 연산까지 진짜 병렬 실행이 됐겠지만, 여기 병목은 클라이언트 언어가 아니라 Ollama 서버(Go/C++ 기반 llama.cpp)의 스레드 공유 구조였기 때문에 Java로 다시 써도 실측 19.4% 상한은 똑같았을 것이다.
 
 ### 구조
 
