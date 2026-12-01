@@ -78,7 +78,7 @@ graph TB
     Ollama["Ollama (LLM)"]
     DB[("SQLite<br/>User / ConnectedRepo / ScanSnapshot")]
 
-    CI["외부 레포의 GitHub Actions"]
+    CI["외부 레포의 CI(GitHub Actions/GitLab CI/Jenkins 등)"]
     TG["ghcr.io/.../ossguard-typosquat-guard"]
     LG["ghcr.io/.../ossguard-license-gate"]
 
@@ -408,6 +408,7 @@ flowchart LR
 - **2단계, 웹에서 결과를 보는가**: 같은 CLI 호출이 `OSSGUARD_REPORT_URL`/`OSSGUARD_REPORT_TOKEN`으로 `/ingest/snapshot`에도 결과를 보냅니다(리포팅은 부가 기능이라 실패해도 CI 결과엔 영향 없음). 마이페이지에서 날짜를 클릭하면 그날 스캔 기록이, 레포를 고르면 "조치 트래킹" 패널이 신규/해결/진행 중을 보여줍니다.
 
 - 레포 목록 조회, 공개/비공개 레포 자동 연동(버튼 한 번으로 CI 워크플로 커밋 + GitHub Actions Secrets 등록, PyNaCl sealed box 암호화 + 워크플로 재실행), 원하면 수동 안내(토큰 + YAML)도 제공합니다. GitHub access token은 저장하지 않습니다. 매 호출마다 새로 교환하고 함수 호출 범위를 벗어나면 버립니다.
+- 자동 커밋되는 워크플로 파일은 모든 레포에 똑같습니다. Java/Python/Node/C# 중 어떤 언어인지 미리 판별해서 다른 설정을 넣지 않고, license-gate/typosquat-guard Docker 이미지 2개를 그대로 실행합니다. 어떤 의존성 파일이 있는지는 그 컨테이너 안에서 실행 시점에 자동으로 찾습니다.
 - 신원 연결(스코프 없음)과 레포 자동 연동(`repo`+`workflow` 스코프)의 OAuth 동의 범위를 점진적으로 분리하되, 콜백 URL은 GitHub OAuth App 설정에 1개만 등록하면 되도록 통합하였습니다. 처음엔 `public_repo`로 공개 레포만 지원했다가, 비공개 레포까지 지원하기로 하면서 `repo`로 넓혔습니다(사용자의 모든 비공개 코드 접근을 요구하는 트레이드오프를 명확히 인지하고 선택).
 - 실제 공개 레포 + 실제 GitHub 계정으로 끝까지 연동을 시도하며 발견한 버그 4건(OAuth 콜백 URL 분산, `workflow` 스코프 누락으로 커밋 404 실패, DB 유니크 제약으로 연결 해제 후 재연결 불가, Java/Maven/Gradle 레포 CI 100% 실패 위험)을 전부 수정하였습니다. 설계 문서나 단위 테스트로는 드러나지 않고 실제 연동을 끝까지 돌려야만 보이는 문제들이었습니다.
 - OAuth 자동 연동, GitHub Actions Secrets/워크플로 커밋은 위 표처럼 GitHub 전용입니다. CI 시스템과 무관하게 동작하도록 CLI와 리포팅을 분리해 설계했기 때문에, GitHub 외 CI에서도 리포팅과 조회는 그대로 동작합니다(typosquat-guard/README.md의 "CI 시스템별 연동", license-gate/README.md의 "Docker 이미지로 쓰기" 참고).
