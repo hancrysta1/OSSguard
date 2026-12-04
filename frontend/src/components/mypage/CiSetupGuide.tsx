@@ -383,6 +383,13 @@ export default function CiSetupGuide({ fullName, ciToken, reportUrl }: Props) {
         어느 언어/빌드 도구를 쓰는지도 몰라도 됩니다 — 이미지가 레포 안의 의존성 파일을
         알아서 찾습니다.
       </Note>
+      <Note>
+        반입 금지 항목을 찾으면 이 스텝이 실패(exit code 1)해서 워크플로가 "실패"로 표시됩니다 —
+        여기까지는 자동입니다. 다만 그것만으로는 머지가 막히지 않습니다 — 레포{" "}
+        <strong>Settings → Branches → Branch protection rules</strong>에서 이 체크를{" "}
+        <strong>Require status checks to pass</strong>에 추가해야 실제로 머지가 막힙니다
+        (private 레포는 GitHub Pro 필요).
+      </Note>
 
       <TabRow>
         {(Object.keys(CI_LABELS) as CiSystem[]).map((key) => (

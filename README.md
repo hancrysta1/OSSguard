@@ -210,11 +210,9 @@ LLM 기반 악성코드 탐지로 일부만 다룹니다. 전 영역을 다 커�
 <details>
 <summary>왜 70%가 아니라 19.4%인가</summary>
 
-"11분→3분30초, 70% 단축"은 호출 간격 평균값으로 계산한 추정치였습니다. `_llm_filter_malware()`를 직접 호출해 실측(순차 vs 4-thread)한 결과, 운영 설정 그대로(Ollama `OLLAMA_NUM_PARALLEL` 기본값 1)에서는 **4.0% 단축**(186.42초 → 178.97초)에 그쳤습니다. 원인은 Ollama 서버가 기본값으로 요청을 하나씩만 처리하기 때문입니다. 클라이언트가 스레드 4개로 보내도 서버 쪽에서 줄을 섭니다.
+`_llm_filter_malware()`를 직접 호출해 순차 처리 대비 4-thread 동시 처리를 비교 측정했습니다. 운영 설정(`docker-compose.yml`에 반영된 Ollama `OLLAMA_NUM_PARALLEL=4`) 기준 실측 단축률은 **19.4%**(128.17초 → 103.25초)입니다. 기본값(`OLLAMA_NUM_PARALLEL=1`)에서는 4.0%(186.42초 → 178.97초)에 그칩니다.
 
-`OLLAMA_NUM_PARALLEL=4`로 올리면 **19.4% 단축**(128.17초 → 103.25초)까지는 개선되고, 이 설정은 `docker-compose.yml`에 반영해 운영 기준으로 씁니다. 그래도 70%에는 못 미치는데, 이 Mac은 CPU 8코어 전부를 Docker에 할당했고 Ollama는 "4개를 동시에 처리"해도 내부적으로는 그 8개 스레드 하나를 4개 요청이 나눠 쓰는 구조(`NumThreads:8, Parallel:4`)입니다. 4개가 독립된 자원으로 진짜 동시에 도는 게 아니라 같은 CPU 예산을 돌려쓰는 수준이라, "독립된 워커 4개가 동시에 돈다"는 70% 추정의 전제 자체가 안 맞았습니다.
-
-더 끌어올리려면 코드/설정이 아니라 하드웨어(코어 더 많은 서버, 또는 GPU, 지금 compose는 GPU도 요청하지 않습니다)가 필요합니다. 자세한 내용은 [docs/malware-detection-optimization.md](docs/malware-detection-optimization.md) 참고.
+"70%"는 호출 간격 평균값으로 계산한 추정치였고, Ollama가 요청을 직렬 처리하는 데다 Mac의 CPU 8코어를 4개 요청이 나눠 쓰는 구조(`NumThreads:8, Parallel:4`)라 "독립된 워커 4개가 동시에 돈다"는 전제가 성립하지 않아 실측치가 그보다 낮습니다. 추가 개선은 코드가 아니라 더 많은 코어나 GPU(현재 compose는 GPU 미요청)가 있어야 가능합니다. 자세한 내용은 [docs/malware-detection-optimization.md](docs/malware-detection-optimization.md) 참고.
 
 </details>
 
@@ -311,6 +309,19 @@ GitHub 레포 분석 화면(SBOM, 취약점, 악성코드, AI Insights 탭 포�
 - YARA 룰 컴파일을 파일별 200회 → 1회로 최적화하고, LLM 호출을 `ThreadPoolExecutor(4)`로 동시에 보내도록 수정하였습니다(멀티코어 병렬이나 asyncio가 아니라 I/O 대기 중 GIL이 풀리는 동시성). 분석 시간은 실측 기준 19.4% 단축됐습니다. "70%"로 추정했다가 실측으로 정정한 과정은 위 "주요 성과" 표의 각주 참고.
 - LLM을 쓰는 지점 9곳을 전수 점검하다가, 응답 파싱이 `"safe" in answer`를 먼저 검사해 모델이 `"unsafe"`라고 답해도 그 안에 `"safe"`가 부분 문자열로 들어있어 **정반대로 기록되는 버그**를 발견하였습니다. `"malicious"/"unsafe"` 검사를 `"safe"`보다 먼저 하도록 순서를 바꿔 수정하였습니다(참고용 필드라 최종 판정을 뒤집은 적은 없으나, 노출되면 거짓 안심을 줄 수 있었습니다).
 
+<details>
+<summary>왜 LLM을 썼고, 왜 "일부만"인가</summary>
+
+키워드 매칭만으로는 코드의 "의도"를 구분할 수 없습니다. `base64.b64encode(image)`(이미지 인코딩)와 `base64.b64encode(password)`(비밀번호 탈취)는 키워드가 완전히 같아서, 키워드를 늘릴수록 오탐만 같이 늘어나는 구조였습니다(FP Rate 20%). 그래서 키워드로 1차 필터링한 코드만 LLM(Ollama)에 보내 "이 코드가 왜 이 키워드를 쓰는지" 판단하게 하는 2차 검증을 추가했습니다(`llm_sast.py`).
+
+다만 이 구조는 두 가지로 범위가 제한됩니다.
+
+- **LLM이 전체 코드를 스캔하지 않습니다.** 키워드 1차 필터가 이미 의심 표시한 파일만 LLM이 받아 재판단하므로, 1차 필터가 아예 못 잡은 코드는 LLM도 보지 못합니다. 오탐(FP) 제거엔 효과가 있었지만(81.8% 제거), 탐지 범위(Recall)를 넓히는 역할은 아닙니다.
+- **다루는 범주가 "악성코드 패턴"(데이터 탈취, 원격 코드 실행, 난독화된 페이로드 복호화 등)뿐입니다.** SQL injection·XSS 같은 일반 SAST 취약점 클래스나 비즈니스 로직 결함은 범위 밖입니다.
+- **판단 자체도 경량 모델(1B)이라 불안정합니다.** 운영 설정(`docker-compose.yml`)은 `llama3.2:1b`를 쓰는데, `subprocess.run(["git", "clone", ..., url, dest])`처럼 명령어가 고정 리스트고 `shell=True`도 아닌 안전한 코드(벤치마크의 `subprocess_legit.py`)조차 여전히 `"malicious"`로 오판합니다. 입력이 외부에서 오는지, 그 입력이 셸로 그대로 실행되는지 같은 데이터플로를 추론하는 능력이 1B 모델에는 부족해서, 원래 없애려던 "표면적 키워드만 보고 위험 판정"과 비슷한 패턴으로 되돌아갑니다. 더 큰 모델(8B+)이면 개선될 것으로 보이나, 실제로 바꿔서 검증한 벤치마크는 아직 없습니다(`docs/SECURITY_ENHANCEMENT.md` 2-8).
+
+</details>
+
 ### [보안/개발] CodeBERT 분류 헤더 미학습 버그 수정 및 파인튜닝
 
 - AI 코드 리뷰(`/ai/code-review`, 아직 프론트엔드 미노출)의 종합 점수는 패턴매칭 60% + 엔트로피 40%에 CodeBERT 분류기 점수를 가중 평균하는 구조였습니다. `AutoModelForSequenceClassification.from_pretrained("microsoft/codebert-base", num_labels=2)`로 모델을 불러오기만 하고 분류 헤더(`num_labels=2`로 새로 붙는 레이어)를 학습시킨 적이 없어서, 추론마다 그 레이어가 랜덤 초기화된 상태로 쓰이고 있었습니다. 같은 입력을 3회 반복 추론해 점수가 매번 달라지는 것으로 확인했습니다(0.4846 / 0.4094 / 0.4722).
@@ -393,22 +404,92 @@ flowchart LR
     end
 
     CLI["typosquat-guard / license-gate CLI 실행"]
+    Verdict{"반입 금지 항목<br/>발견?"}
+    Pass["exit 0<br/>CI 스텝 성공"]
+    Fail["exit 1<br/>CI 스텝 실패<br/>→ 워크플로 전체 '실패' 표시"]
+    Branch["레포 브랜치 보호 규칙에<br/>이 스텝을 '필수 상태 검사'로<br/>지정해야 머지 자체가 막힘"]
     Report["POST /ingest/snapshot"]
     BE["OSSGuard Backend"]
     MyPage["마이페이지: 날짜별 기록, 조치 트래킹"]
 
     GHA --> OAuth --> Commit --> CLI
     GL --> Manual --> EnvVar --> CLI
+    CLI --> Verdict
+    Verdict -- No --> Pass
+    Verdict -- Yes --> Fail --> Branch
     CLI --> Report --> BE --> MyPage
 ```
 
 이 흐름은 두 단계로 나뉩니다.
 
-- **1단계, CI가 실제로 막는가**: `license-gate`/`typosquat-guard` CLI는 반입 금지 항목을 찾으면 종료 코드 `1`을 내고, GitHub Actions는 그 스텝이 실패하면 워크플로 전체를 "실패"로 표시합니다. 여기까지는 자동입니다. 다만 실제 "머지 차단"은 레포의 브랜치 보호 규칙에 달려 있습니다(private 레포는 GitHub Pro 필요).
+- **1단계, CI가 실제로 막는가**: `license-gate`/`typosquat-guard` CLI는 반입 금지 항목을 찾으면 종료 코드 `1`을 내고, GitHub Actions는 그 스텝이 실패하면 워크플로 전체를 "실패"로 표시합니다. 여기까지는 자동입니다. 다만 "실패 표시"와 "머지 차단"은 다른 일입니다 — 실제로 머지를 막으려면 레포 설정에서 이 체크를 브랜치 보호 규칙의 필수 상태 검사(required status check)로 지정해야 하고, 지정하지 않으면 CI가 빨갛게 실패해도 머지는 그냥 됩니다(private 레포의 브랜치 보호는 GitHub Pro 필요).
 - **2단계, 웹에서 결과를 보는가**: 같은 CLI 호출이 `OSSGUARD_REPORT_URL`/`OSSGUARD_REPORT_TOKEN`으로 `/ingest/snapshot`에도 결과를 보냅니다(리포팅은 부가 기능이라 실패해도 CI 결과엔 영향 없음). 마이페이지에서 날짜를 클릭하면 그날 스캔 기록이, 레포를 고르면 "조치 트래킹" 패널이 신규/해결/진행 중을 보여줍니다.
+
+<details>
+<summary>자동 연동이 실제로 커밋하는 워크플로 (전체 소스)</summary>
+
+마이페이지의 안내문과 자동 커밋이 같은 템플릿(`build_workflow_yaml()`, `backend/app/services/github_repo_sync.py`)을 써서, "안내대로 했는데 자동 연동이랑 다르다"는 혼란이 없습니다. GHCR에 퍼블리시해둔 Docker 이미지를 `docker run`으로 직접 돌리는 방식이라(이 레포 자신을 `uses: hancrysta1/OSSguard@main`처럼 참조하지 않음 — OSSguard 레포가 private이라 외부 레포가 그 액션을 못 가져다 씀), Grype/Trivy/Gitleaks의 공식 Action처럼 `uses:` 한 줄로 끝내지 못하고 `run: docker run ...`을 직접 씁니다.
+
+```yaml
+name: OSSGuard Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ossguard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: License Gate
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/workspace" \
+            -e OSSGUARD_REPORT_URL="https://<ossguard-api>/ingest/snapshot" \
+            -e OSSGUARD_REPORT_TOKEN="${{ secrets.OSSGUARD_CI_TOKEN }}" \
+            -e GITHUB_SHA -e GITHUB_REF_NAME -e GITHUB_SERVER_URL \
+            -e GITHUB_REPOSITORY -e GITHUB_RUN_ID \
+            ghcr.io/hancrysta1/ossguard-license-gate:latest
+
+      - name: Typosquat Guard
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/workspace" \
+            -e OSSGUARD_REPORT_URL="https://<ossguard-api>/ingest/snapshot" \
+            -e OSSGUARD_REPORT_TOKEN="${{ secrets.OSSGUARD_CI_TOKEN }}" \
+            -e GITHUB_SHA -e GITHUB_REF_NAME -e GITHUB_SERVER_URL \
+            -e GITHUB_REPOSITORY -e GITHUB_RUN_ID \
+            ghcr.io/hancrysta1/ossguard-typosquat-guard:latest
+```
+
+게이트는 코드 어디에도 명시적으로 안 적혀 있습니다 — `docker run`이 컨테이너의 종료 코드를 그대로 돌려주고, `run:` 스텝이 비정상 종료되면 GitHub Actions가 그 스텝과 워크플로를 자동으로 "실패"로 표시하는, 셸 스크립트의 기본 동작 그 자체를 씁니다(`license-gate/src/ossguard_license_gate/cli.py`가 위반 시 `return 1`).
+
+</details>
 
 - 레포 목록 조회, 공개/비공개 레포 자동 연동(버튼 한 번으로 CI 워크플로 커밋 + GitHub Actions Secrets 등록, PyNaCl sealed box 암호화 + 워크플로 재실행), 원하면 수동 안내(토큰 + YAML)도 제공합니다. GitHub access token은 저장하지 않습니다. 매 호출마다 새로 교환하고 함수 호출 범위를 벗어나면 버립니다.
 - 자동 커밋되는 워크플로 파일은 모든 레포에 똑같습니다. Java/Python/Node/C# 중 어떤 언어인지 미리 판별해서 다른 설정을 넣지 않고, license-gate/typosquat-guard Docker 이미지 2개를 그대로 실행합니다. 어떤 의존성 파일이 있는지는 그 컨테이너 안에서 실행 시점에 자동으로 찾습니다.
+
+<details>
+<summary>어떻게 언어별 분기 없이 동작하는가</summary>
+
+핵심은 "언어가 뭔지 판단하는 시점"을 CI 설정을 커밋할 때가 아니라, 컨테이너가 레포를 열어보는 실행 시점으로 미룬 것입니다. 그래서 커밋하는 워크플로 YAML 자체는 모든 레포에 한 글자도 다르지 않습니다.
+
+```mermaid
+flowchart LR
+    Repo["레포<br/>(언어 무관)"] --> WF["커밋되는 워크플로<br/>(모든 레포 동일 YAML)"]
+    WF --> LG["license-gate 컨테이너<br/>Syft가 디렉터리를 보고<br/>생태계를 스스로 인식"]
+    WF --> TG["typosquat-guard 컨테이너<br/>실행 시점에 requirements*.txt /<br/>pyproject.toml / package.json /<br/>pom.xml / build.gradle[.kts] /<br/>*.csproj / packages.config 탐색"]
+    LG --> Result["판정 + /ingest/snapshot 리포팅"]
+    TG --> Result
+```
+
+- **license-gate**는 Syft에 의존하는데, Syft 자체가 지원하는 생태계가 수십 개라 거의 모든 언어의 SBOM/라이선스를 뽑아냅니다.
+- **typosquat-guard**는 자체적으로 7종 의존성 파일 패턴을 봅니다 — Python(`requirements*.txt`, `pyproject.toml`), Node(`package.json`), Java(`pom.xml`, `build.gradle[.kts]`), .NET(`*.csproj`, `packages.config`). 이 4개 생태계 밖(Go, Rust, Ruby 등)은 아직 지원하지 않으므로, "모든 프로젝트"보다는 "주요 생태계는 사전 분기 없이 전부"가 정확한 표현입니다.
+- 참고로 이 범용성은 **CI 연동 경로**(이 CLI/Docker 이미지 2개) 한정입니다. 웹에서 직접 분석을 돌리는 "직접 검색" 백엔드 파이프라인의 타이포스쿼팅 검사는 `requirements.txt` 하나만 보기 때문에 같은 범용성이 없습니다(`docs/SECURITY_ENHANCEMENT.md` 2-8의 "pyproject.toml 미지원" 참고).
+
+</details>
+
 - 신원 연결(스코프 없음)과 레포 자동 연동(`repo`+`workflow` 스코프)의 OAuth 동의 범위를 점진적으로 분리하되, 콜백 URL은 GitHub OAuth App 설정에 1개만 등록하면 되도록 통합하였습니다. 처음엔 `public_repo`로 공개 레포만 지원했다가, 비공개 레포까지 지원하기로 하면서 `repo`로 넓혔습니다(사용자의 모든 비공개 코드 접근을 요구하는 트레이드오프를 명확히 인지하고 선택).
 - 실제 공개 레포 + 실제 GitHub 계정으로 끝까지 연동을 시도하며 발견한 버그 4건(OAuth 콜백 URL 분산, `workflow` 스코프 누락으로 커밋 404 실패, DB 유니크 제약으로 연결 해제 후 재연결 불가, Java/Maven/Gradle 레포 CI 100% 실패 위험)을 전부 수정하였습니다. 설계 문서나 단위 테스트로는 드러나지 않고 실제 연동을 끝까지 돌려야만 보이는 문제들이었습니다.
 - OAuth 자동 연동, GitHub Actions Secrets/워크플로 커밋은 위 표처럼 GitHub 전용입니다. CI 시스템과 무관하게 동작하도록 CLI와 리포팅을 분리해 설계했기 때문에, GitHub 외 CI에서도 리포팅과 조회는 그대로 동작합니다(typosquat-guard/README.md의 "CI 시스템별 연동", license-gate/README.md의 "Docker 이미지로 쓰기" 참고).
